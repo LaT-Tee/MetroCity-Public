@@ -1,0 +1,111 @@
+{
+ "replay": "edge",
+ "seed": 11,
+ "geo": "coast",
+ "checkpoints": [
+  {
+   "at": "five",
+   "month": 10,
+   "net": "6b5f1ab97f7df818",
+   "people": "d6ce979839316e8f",
+   "homes": "aef85bdaf95acf89",
+   "jobs": "9c5e2ea3fc3f3b30",
+   "places": "aebff023438eebac",
+   "projects": "4529cbbe1d6fbf37",
+   "roads": "887b994bbcddfb50",
+   "sim": "92fc17b617b3a07f",
+   "meta": "4283b394d9d9e889"
+  },
+  {
+   "at": "deleted",
+   "month": 13,
+   "net": "1d303948081353ed",
+   "people": "940e8f2abb924719",
+   "homes": "1a65474b9f355660",
+   "jobs": "b7034b0d1b90440a",
+   "places": "aebff023438eebac",
+   "projects": "4529cbbe1d6fbf37",
+   "roads": "413491b5961dfc5a",
+   "sim": "ee84824149e6305e",
+   "meta": "e5547eead92846d7"
+  },
+  {
+   "at": "erased",
+   "month": 16,
+   "net": "1d88e834a0bbeced",
+   "people": "4deafaf8884cccab",
+   "homes": "ddff1a33b7276ca8",
+   "jobs": "d643e45ebc37b661",
+   "places": "aebff023438eebac",
+   "projects": "4529cbbe1d6fbf37",
+   "roads": "8275b23fa2dee92c",
+   "sim": "a9244ef873c468c5",
+   "meta": "068ac4784c02ff95"
+  },
+  {
+   "at": "suspended",
+   "month": 20,
+   "net": "bbd81471016a46b0",
+   "people": "05b8f6868a976049",
+   "homes": "2406e0ab52a5c8bc",
+   "jobs": "6a486d7ed6ef0a65",
+   "places": "aebff023438eebac",
+   "projects": "4529cbbe1d6fbf37",
+   "roads": "b8efe7bc5426e4a3",
+   "sim": "192ca0c4c221fd79",
+   "meta": "66f8b52425571df9"
+  },
+  {
+   "at": "reopened",
+   "month": 24,
+   "net": "85b8130c8d776a49",
+   "people": "feaaf532e8d54ea1",
+   "homes": "b71728eb0b137df8",
+   "jobs": "e726dee5907db706",
+   "places": "7e05e09ea4248a59",
+   "projects": "f0a9842d3f0909c2",
+   "roads": "ca2d06ac72f9fd9f",
+   "sim": "9892028c8e09cf41",
+   "meta": "bb71408035e810dd"
+  },
+  {
+   "at": "undo2",
+   "month": 25,
+   "net": "9784dd49b6df6bdc",
+   "people": "f86b061817cbd58f",
+   "homes": "cf5fb0cde35eaf82",
+   "jobs": "23b08ef4e2e43d1b",
+   "places": "7e05e09ea4248a59",
+   "projects": "f0a9842d3f0909c2",
+   "roads": "ca2d06ac72f9fd9f",
+   "sim": "2dd6d27e872990db",
+   "meta": "c79b3e0d424f1b10"
+  },
+  {
+   "at": "redo1",
+   "month": 26,
+   "net": "9393993af2d93753",
+   "people": "def421635a564508",
+   "homes": "50e07c1a4f89d5b1",
+   "jobs": "aaf8b7572fea6e74",
+   "places": "7e05e09ea4248a59",
+   "projects": "f0a9842d3f0909c2",
+   "roads": "273e2156aa05353d",
+   "sim": "8cd0321dd16de12e",
+   "meta": "6aa4837a77362f87"
+  },
+  {
+   "at": "end",
+   "month": 32,
+   "net": "690c53b572970534",
+   "people": "dff49112dd6ccb75",
+   "homes": "dcdeb5885ed28877",
+   "jobs": "99fcf0a34481f6dc",
+   "places": "7e05e09ea4248a59",
+   "projects": "f0a9842d3f0909c2",
+   "roads": "8d5d55630d159e80",
+   "sim": "0dd9ac85079932d4",
+   "meta": "72e6d648167a5385"
+  }
+ ]
+}

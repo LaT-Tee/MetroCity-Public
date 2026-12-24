@@ -1,0 +1,49 @@
+{
+ "made": "by the game as it was at commit b6714f6",
+ "seed": 303,
+ "geo": "island",
+ "gv": 3,
+ "stage": 1,
+ "months": 36,
+ "stations": 44,
+ "lines": [
+  [
+   1,
+   18,
+   false
+  ],
+  [
+   2,
+   12,
+   false
+  ],
+  [
+   3,
+   16,
+   false
+  ]
+ ],
+ "pop": 4066850,
+ "riders": 814041,
+ "streets": 8085,
+ "names": [
+  {
+   "s": 1590909971,
+   "k": "north"
+  },
+  {
+   "s": 1590909971,
+   "k": "west"
+  },
+  {
+   "k": "st_rail"
+  },
+  {
+   "k": "downtown"
+  },
+  {
+   "s": 372884050,
+   "k": "east"
+  }
+ ]
+}

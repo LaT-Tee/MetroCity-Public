@@ -1,0 +1,50 @@
+{
+ "made": "by the game as it was at commit a5b7d71",
+ "seed": 101,
+ "geo": null,
+ "gv": 1,
+ "stage": 0,
+ "months": 36,
+ "stations": 49,
+ "lines": [
+  [
+   1,
+   18,
+   false
+  ],
+  [
+   2,
+   19,
+   false
+  ],
+  [
+   3,
+   14,
+   false
+  ]
+ ],
+ "pop": 3498555,
+ "riders": 935077,
+ "streets": 7268,
+ "names": [
+  {
+   "s": 3949083450,
+   "k": "plaza"
+  },
+  {
+   "k": "st_rail"
+  },
+  {
+   "s": 469525303,
+   "k": "north"
+  },
+  {
+   "s": 469525303,
+   "k": "avenue"
+  },
+  {
+   "s": 469525303,
+   "k": "core"
+  }
+ ]
+}

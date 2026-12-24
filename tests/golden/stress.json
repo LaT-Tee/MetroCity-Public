@@ -1,0 +1,72 @@
+{
+ "replay": "stress",
+ "seed": 7,
+ "geo": "island",
+ "checkpoints": [
+  {
+   "at": "open",
+   "month": 2,
+   "net": "0a604c09b8e9eb88",
+   "people": "8dee88bff9d37644",
+   "homes": "190d01171859006c",
+   "jobs": "0ea8d9a9bab442ca",
+   "places": "5c83636bc1a2fd22",
+   "projects": "8dd5e43050567c4d",
+   "roads": "c29b123ea7fe9c3d",
+   "sim": "70297c5c4c99b667",
+   "meta": "44e674c7b14dbf48"
+  },
+  {
+   "at": "built",
+   "month": 13,
+   "net": "425da9145b8d0a47",
+   "people": "e01956e5c0fa4346",
+   "homes": "9b34a76745b6cbd8",
+   "jobs": "64cda013a79c1688",
+   "places": "5a7c7cbc25aa0717",
+   "projects": "c2c5b453408265ae",
+   "roads": "42aedc5296430661",
+   "sim": "1879efc637157461",
+   "meta": "4841192ab073c2d5"
+  },
+  {
+   "at": "y1",
+   "month": 25,
+   "net": "f5acbb944565a3dd",
+   "people": "fe3cf517e8aa3564",
+   "homes": "5826cb42cb9eece5",
+   "jobs": "8c7da2bc8290ffcb",
+   "places": "5a7c7cbc25aa0717",
+   "projects": "107b99c8635929ab",
+   "roads": "4875b11e5caf8f05",
+   "sim": "423a68b74bf0b386",
+   "meta": "c5c242ad04fbde2e"
+  },
+  {
+   "at": "y2",
+   "month": 37,
+   "net": "513b0cdadcaceb6f",
+   "people": "0cfd4c272abfe438",
+   "homes": "758a5bfaf75a9985",
+   "jobs": "2402ba3d1c8f7362",
+   "places": "5a7c7cbc25aa0717",
+   "projects": "107b99c8635929ab",
+   "roads": "5970333a6157b89d",
+   "sim": "0505b90946fac246",
+   "meta": "f73e2738e6fdca39"
+  },
+  {
+   "at": "y3",
+   "month": 49,
+   "net": "be19660b155ed0c4",
+   "people": "44f498824807f721",
+   "homes": "b502c0faba9b002d",
+   "jobs": "a32abde49de919ff",
+   "places": "025527ee8c33b15f",
+   "projects": "67a7ed2297d6ef97",
+   "roads": "cb0e008a05bf4e45",
+   "sim": "1fa2d415176d0068",
+   "meta": "eb3cb9ce551ee2bf"
+  }
+ ]
+}

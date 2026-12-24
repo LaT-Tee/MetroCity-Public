@@ -1,0 +1,50 @@
+{
+ "made": "by the game as it was at commit a5eb59a",
+ "seed": 505,
+ "geo": "inland",
+ "gv": 4,
+ "stage": 0,
+ "months": 36,
+ "stations": 55,
+ "lines": [
+  [
+   1,
+   22,
+   false
+  ],
+  [
+   2,
+   9,
+   false
+  ],
+  [
+   3,
+   27,
+   false
+  ]
+ ],
+ "pop": 2945605,
+ "riders": 1053179,
+ "streets": 7262,
+ "names": [
+  {
+   "s": 4214226233,
+   "k": "core"
+  },
+  {
+   "s": 4214226233,
+   "k": "south"
+  },
+  {
+   "k": "downtown"
+  },
+  {
+   "s": 450868998,
+   "k": "north"
+  },
+  {
+   "s": 450868998,
+   "k": "core"
+  }
+ ]
+}

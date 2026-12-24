@@ -1,0 +1,46 @@
+{
+ "made": "by the game when this format was new",
+ "seed": 707,
+ "geo": "coast",
+ "gv": 4,
+ "stage": 0,
+ "months": 40,
+ "stations": 28,
+ "lines": [
+  [
+   1,
+   17,
+   false
+  ],
+  [
+   2,
+   12,
+   false
+  ]
+ ],
+ "pop": 2880084,
+ "riders": 354901,
+ "avg": 41.08,
+ "streets": 6734,
+ "names": [
+  {
+   "s": 4229229691,
+   "k": "plaza"
+  },
+  {
+   "k": "st_coach"
+  },
+  {
+   "s": 172453619,
+   "k": "core"
+  },
+  {
+   "s": 172453619,
+   "k": "east"
+  },
+  {
+   "s": 3578844098,
+   "k": "bridge"
+  }
+ ]
+}

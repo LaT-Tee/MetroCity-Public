@@ -1,0 +1,49 @@
+{
+ "made": "by the game as it was at commit 743e4f8",
+ "seed": 202,
+ "geo": "inland",
+ "gv": 2,
+ "stage": 0,
+ "months": 36,
+ "stations": 33,
+ "lines": [
+  [
+   1,
+   13,
+   false
+  ],
+  [
+   2,
+   12,
+   false
+  ],
+  [
+   3,
+   11,
+   false
+  ]
+ ],
+ "pop": 3245180,
+ "riders": 650063,
+ "streets": 7605,
+ "names": [
+  {
+   "s": 1034370491,
+   "k": "core"
+  },
+  {
+   "s": 1034370491,
+   "k": "east"
+  },
+  {
+   "k": "downtown"
+  },
+  {
+   "k": "st_rail"
+  },
+  {
+   "s": 4177742985,
+   "k": "core"
+  }
+ ]
+}

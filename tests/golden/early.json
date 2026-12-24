@@ -1,0 +1,72 @@
+{
+ "replay": "early",
+ "seed": 35263,
+ "geo": "coast",
+ "checkpoints": [
+  {
+   "at": "start",
+   "month": 0,
+   "net": "0a604c09b8e9eb88",
+   "people": "c58021a1ac4c6d26",
+   "homes": "12f8170c35457953",
+   "jobs": "75c1a0b92401754a",
+   "places": "353e96ed0430f248",
+   "projects": "8d320af754e03f22",
+   "roads": "0531ee3c552eeb3b",
+   "sim": "982d5cd4de79e253",
+   "meta": "9e764e291841ed5e"
+  },
+  {
+   "at": "line1",
+   "month": 6,
+   "net": "831172ae0c1f4b95",
+   "people": "1aa9236fa8c37e4c",
+   "homes": "394b28788e53244b",
+   "jobs": "ddc9b9821426d06d",
+   "places": "0c768a04082366b9",
+   "projects": "8d320af754e03f22",
+   "roads": "40e7a323a659d13c",
+   "sim": "6331ca7b11d482b8",
+   "meta": "63db179711633278"
+  },
+  {
+   "at": "line3",
+   "month": 16,
+   "net": "d3f331ecc15256a9",
+   "people": "6750cbc3688acbc0",
+   "homes": "7d4056b6f5bc02b9",
+   "jobs": "b64387490bd5929a",
+   "places": "0c768a04082366b9",
+   "projects": "a3ce886b4d900890",
+   "roads": "40072c0e02644591",
+   "sim": "057091bc9ebd395b",
+   "meta": "7394084d05433aca"
+  },
+  {
+   "at": "loop",
+   "month": 29,
+   "net": "41dc0fcdccab2f44",
+   "people": "3aa65a8611250901",
+   "homes": "a2bdeab57c48a87a",
+   "jobs": "1cde9fb9fe1f14e6",
+   "places": "0c768a04082366b9",
+   "projects": "cf0b5ae8c17ad875",
+   "roads": "1f41ec77a5fdfdb4",
+   "sim": "bfd299bd06fdebf8",
+   "meta": "6e0b227cb0c49e21"
+  },
+  {
+   "at": "y3",
+   "month": 42,
+   "net": "7061b98f989aa592",
+   "people": "89aa579758476b50",
+   "homes": "bad4c5962af5d8e1",
+   "jobs": "ab2011daf9a1d8f1",
+   "places": "0c768a04082366b9",
+   "projects": "92de566713c85098",
+   "roads": "7516085f4480648c",
+   "sim": "b4b4c55cbd11ab5d",
+   "meta": "70a3b1b685d83b21"
+  }
+ ]
+}

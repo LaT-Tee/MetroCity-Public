@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>地铁织城</title>
+<meta name="description" content="地铁织城 Metro City：在浏览器里给程序生成的城市修地铁。画线、设站、换乘，看通勤缩短、城市长大；还能坐上列车在 3D 城市里观景。免费，无需安装。">
+<link rel="preload" href="/fonts/NotoSansSC.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/BarlowCondensed-600.woff2" as="font" type="font/woff2" crossorigin>
+</head>
+<body>
+<noscript><div style="max-width:760px;margin:40px auto;padding:0 16px;font:16px/1.7 sans-serif"><h1>地铁织城 · Metro City</h1><p>在浏览器里给程序生成的城市修地铁的模拟游戏。画线、设站、换乘，看通勤时间缩短、城市长大。需要开启 JavaScript 才能游玩。</p></div></noscript>
+<div id="app">
+  <canvas id="map" aria-label="map"></canvas>
+
+  <header class="sign">
+    <div class="sign-body">
+      <h1 id="cityName">——</h1>
+      <div class="romaji" id="cityPinyin"></div>
+    </div>
+    <div class="sign-actions">
+      <button class="btn" id="newCity" type="button" data-i18n="newCity"></button>
+      <button class="btn lang-cycle" id="langCycle" type="button" aria-label="Language">中</button>
+    </div>
+    <div class="stripe" id="stripe"></div>
+    <div class="sign-meta"><span><span data-i18n="pop"></span><b id="popLbl">—</b><em id="popDelta"></em></span></div>
+    <div class="lvl"><div class="lvl-row"><b id="lvlName"></b><span id="lvlNext"></span></div><div class="lvl-bar"><i id="lvlBar"></i></div><button class="btn primary expand" id="expandBtn" type="button" hidden data-i18n="expandBtn"></button><div class="expand-hint" id="expandHint" hidden></div></div>
+    <div class="pet" id="petCard" hidden><div class="pet-h"></div><div class="pet-b"></div><div class="pet-bar"><i></i></div><div class="pet-row"><span class="pet-g"></span><button class="btn pet-btn" type="button"></button></div></div>
+  </header>
+
+  <aside class="panel" id="panel">
+    <button class="icon-btn panel-toggle" id="panelToggle" type="button" aria-label="toggle"><svg class="ic-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 15l6-6 6 6"/></svg><svg class="ic-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <section class="board">
+      <div class="board-row main"><span class="bl" data-i18n="avg"></span><span class="led" id="mAvg">—</span><span class="bu" data-i18n="min"></span></div>
+      <div class="board-row"><span class="bl" data-i18n="vsNo"></span><span class="led" id="mDelta">±0.0</span><span class="bu" data-i18n="min"></span></div>
+      <div class="board-row"><span class="bl" data-i18n="share"></span><span class="led" id="mShare">0.0</span><span class="bu">%</span></div>
+      <div class="board-row"><span class="bl" data-i18n="eff"></span><span class="led" id="mEff">40</span><span class="bu" data-i18n="pts"></span></div>
+      <div class="board-note" id="mNote"></div>
+    </section>
+    <div class="panel-scroll">
+      <div class="stats">
+        <div class="stat"><div class="k" data-i18n="roads"></div><div class="v word" id="mJam">—</div></div>
+        <div class="stat"><div class="k" data-i18n="walk"></div><div class="v" id="mCover">0<small>%</small></div></div>
+        <div class="stat"><div class="k" data-i18n="riders"></div><div class="v" id="mRiders">0</div></div>
+      </div>
+      <div class="budget">
+        <div class="row"><span data-i18n="invest"></span><span><b id="mInvest">0</b></span></div>
+      </div>
+      <div>
+        <div class="sec-head"><h2 data-i18n="sugTitle"></h2></div>
+        <div class="sugg" id="suggList"></div>
+      </div>
+      <div>
+        <div class="sec-head"><h2 data-i18n="layer"></h2></div>
+        <div class="seg seg4" id="heatSeg" role="group">
+          <button type="button" data-heat="pop" aria-pressed="true" data-i18n="heatPop"></button>
+          <button type="button" data-heat="commute" aria-pressed="false" data-i18n="heatCommute"></button>
+          <button type="button" data-heat="demand" aria-pressed="false" data-i18n="heatDemand"></button>
+          <button type="button" data-heat="off" aria-pressed="false" data-i18n="heatOff"></button>
+        </div>
+        <div class="heat-legend" id="heatLegend"><span id="legL"></span><i id="legBar"></i><span id="legR"></span></div>
+      </div>
+      <div>
+        <div class="sec-head"><h2><span data-i18n="lines"></span><span id="lineCount"></span></h2><button class="btn" id="newLineBtn" type="button" data-i18n="newLine"></button></div>
+        <div class="lines" id="lineList"></div>
+      </div>
+    </div>
+    <div class="panel-foot"><button class="btn ghost" id="achBtn" type="button"></button><button class="btn" id="exportBtn" type="button" data-i18n="exportBtn"></button><button class="btn primary" id="reportBtn" type="button" data-i18n="report"></button></div>
+  </aside>
+
+  <nav class="toolbar">
+    <button class="tool" type="button" data-tool="pan" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M11 11.5v-2a1.5 1.5 0 0 1 3 0V12"/><path d="M14 10.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 11.5a1.5 1.5 0 0 1 3 0V16a6 6 0 0 1-6 6h-2a6 6 0 0 1-4.6-2.2L4.3 16a1.6 1.6 0 0 1 2.4-2.1L8 15"/></svg><span class="tl" data-i18n="browse"></span><kbd>1</kbd></button>
+    <button class="tool" type="button" data-tool="build" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 18c4-1 5-9 9-9s4 6 9 3"/><circle cx="3.5" cy="18" r="2"/><circle cx="20.5" cy="12" r="2"/></svg><span class="tl" data-i18n="build"></span><kbd>2</kbd></button>
+    <button class="tool" type="button" data-tool="erase" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><path d="M8.5 8.5l7 7M15.5 8.5l-7 7"/></svg><span class="tl" data-i18n="erase"></span><kbd>3</kbd></button>
+    <span class="sep"></span>
+    <button class="tool" type="button" id="undoBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg><span class="tl" data-i18n="undo"></span></button>
+    <button class="tool" type="button" id="redoBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg><span class="tl" data-i18n="redo"></span></button>
+    <button class="tool" type="button" id="assistBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg><span class="tl" data-i18n="assist"></span><kbd>A</kbd></button>
+    <button class="tool" type="button" id="watchBtn" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="14" rx="4"/><path d="M4 10h16M8 21l2-4M16 21l-2-4"/><circle cx="8.5" cy="13.5" r=".8" fill="currentColor"/><circle cx="15.5" cy="13.5" r=".8" fill="currentColor"/></svg><span class="tl" data-i18n="watch"></span><kbd>V</kbd></button>
+    <span class="sep"></span>
+    <div class="clock">
+      <button class="icon-btn" id="playBtn" type="button" aria-label="pause"><svg viewBox="0 0 24 24" fill="currentColor" id="playIcon"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+      <div class="clock-face"><span class="time led" id="clockLbl"></span></div>
+      <button class="speed" type="button" id="speedBtn">1×</button>
+      <button class="icon-btn" id="setBtn" type="button" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    </div>
+    <span class="sep"></span>
+    <div class="langs" id="langs" role="group" aria-label="Language">
+      <button type="button" data-lang="zh">中</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="ja">日</button>
+    </div>
+  </nav>
+
+  <div class="build-hint" id="buildHint" hidden></div>
+  <div class="tip" id="tip" hidden></div>
+  <div class="toast" id="toast" hidden></div>
+  <div class="rotate-hint" id="rotateHint" hidden><span>⟲ <span data-i18n="rotateHint"></span></span><button type="button" id="rotateX" aria-label="close">×</button></div>
+  <button class="fab" id="fab" type="button" hidden data-i18n="fab"></button>
+  <div class="impact" id="impact" hidden></div>
+  <div class="assist-card" id="assistCard" hidden></div>
+  <div class="cv3d" id="cv3d" hidden></div>
+  <div class="cab-fr" id="cabFr" hidden aria-hidden="true"><svg viewBox="0 0 1000 600" preserveAspectRatio="none"><path fill-rule="evenodd" fill="#30343a" d="M0 0H1000V600H0ZM52 60Q54 40 74 40H600Q616 40 616 56V430Q616 446 600 446H56Q38 446 40 428ZM650 56Q650 40 666 40H926Q946 40 948 60L960 428Q962 446 944 446H666Q650 446 650 430Z"/><path fill="none" stroke="#0f1114" stroke-width="7" d="M52 60Q54 40 74 40H600Q616 40 616 56V430Q616 446 600 446H56Q38 446 40 428ZM650 56Q650 40 666 40H926Q946 40 948 60L960 428Q962 446 944 446H666Q650 446 650 430Z"/><path fill="#22262b" d="M0 600V500Q500 462 1000 500V600Z"/><path fill="none" stroke="#4a5058" stroke-width="3" d="M0 500Q500 462 1000 500"/></svg></div>
+  <div class="seat-fr" id="seatFr" hidden aria-hidden="true"><i class="sf-w"></i><i class="sf-m"></i><i class="sf-s"></i></div>
+  <canvas class="mm3" id="mm3" hidden></canvas>
+  <div class="watch" id="watchBar" hidden>
+    <div class="wbar">
+      <div class="cap" id="watchCap"></div>
+      <div class="wbtns">
+        <button class="wb" type="button" id="wNext"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg><span data-i18n="wNext"></span></button>
+        <button class="wb" type="button" id="wWin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="6" width="18" height="12" rx="4"/><path d="M8 15l3-4 2 2 3-4"/></svg><span id="wWinT"></span></button>
+        <button class="wb" type="button" id="w3d"><b>3D</b><span></span></button>
+        <button class="wb" type="button" id="wSet" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-i18n="setTitle"></span></button>
+        <button class="wb x" type="button" id="wExit" aria-label="exit"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg><span data-i18n="wExit"></span></button>
+      </div>
+    </div>
+  </div>
+  <div class="ach-pop" id="achPop" hidden></div>
+  <div class="loading" id="loading" hidden></div>
+  <div class="modal" id="exportModal" hidden>
+    <div class="report export-card" role="dialog" aria-labelledby="exTitle">
+      <div class="rep-head"><div><h2 id="exTitle"></h2><div class="sub" id="exSub"></div></div><div class="seg ex-style" id="exStyle" role="group"></div></div>
+      <div class="ex-img" id="exView"><img id="exImg" alt=""><canvas id="exCv" hidden></canvas><div class="ex-zoom" id="exZoom" hidden><button type="button" data-z="in">+</button><button type="button" data-z="out">−</button></div></div>
+      <div class="row"><span class="ex-hint" data-i18n="exportHint"></span><button class="btn" id="exClose" type="button" data-i18n="close"></button><a class="btn primary" id="exSave" download="metro-map.png" data-i18n="exportSave"></a></div>
+    </div>
+  </div>
+  <div class="modal" id="setModal" hidden>
+    <div class="report set-card" role="dialog" aria-labelledby="setTitle">
+      <div class="rep-head"><div><h2 id="setTitle" data-i18n="setTitle"></h2><div class="sub" data-i18n="setSub"></div></div><button class="btn" id="setClose" type="button" data-i18n="close"></button></div>
+      <div class="set-body" id="setBody"></div>
+    </div>
+  </div>
+  <div class="modal" id="svModal" hidden>
+    <div class="report set-card" role="dialog" aria-labelledby="svTitle">
+      <div class="rep-head"><div><h2 id="svTitle" data-i18n="svT"></h2><div class="sub" data-i18n="svSub"></div></div><button class="btn" id="svClose" type="button" data-i18n="close"></button></div>
+      <div class="set-body" id="svBody"></div>
+    </div>
+  </div>
+  <div class="modal" id="ncModal" hidden>
+    <div class="report set-card" role="dialog" aria-labelledby="ncTitle">
+      <div class="rep-head"><div><h2 id="ncTitle" data-i18n="ncTitle"></h2><div class="sub" data-i18n="ncSub"></div></div><button class="btn" id="ncClose" type="button" data-i18n="close"></button></div>
+      <div class="set-body" id="ncBody"></div>
+      <div class="row"><button class="btn" id="ncLoad" type="button" data-i18n="svIn"></button><button class="btn primary" id="ncGo" type="button" data-i18n="ncGo"></button></div>
+    </div>
+  </div>
+  <div class="modal" id="achModal" hidden>
+    <div class="report" role="dialog" aria-labelledby="achTitle">
+      <div class="rep-head"><div><h2 id="achTitle" data-i18n="achTitle"></h2><div class="sub" id="achSub"></div></div></div>
+      <div class="ach-grid" id="achGrid"></div>
+      <div class="row"><button class="btn primary" id="achClose" type="button" data-i18n="close"></button></div>
+    </div>
+  </div>
+
+  <div class="help" id="help">
+    <h3 data-i18n="helpTitle"></h3>
+    <ol><li data-i18n-html="help1"></li><li data-i18n-html="help2"></li><li data-i18n-html="help3"></li><li data-i18n-html="help4"></li></ol>
+    <div class="hm-h" data-i18n="hmHead"></div>
+    <ul class="hm"><li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></i><span data-i18n-html="hmName"></span></li><li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/></svg></i><span data-i18n-html="hmColor"></span></li><li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="14" rx="4"/><path d="M4 10h16M8 21l2-4M16 21l-2-4"/></svg></i><span data-i18n-html="hmWatch"></span></li><li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.4-6-11a6 6 0 0 1 12 0c0 5.6-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg></i><span data-i18n-html="hmJump"></span></li><li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/></svg></i><span data-i18n-html="hmExport"></span></li><li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3L6.5 21M15 3l2.5 18M8.4 7.5h7.2M7.8 12h8.4M7.1 16.8h9.8"/></svg></i><span data-i18n-html="hmRail"></span></li><li><i aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg></i><span data-i18n-html="hmAssist"></span></li></ul>
+    <div class="row"><button class="btn primary" id="helpGo" type="button" data-i18n="start"></button><button class="btn" id="helpClose" type="button" data-i18n="gotIt"></button></div>
+  </div>
+
+  <div class="modal" id="report" hidden>
+    <div class="report" role="dialog" aria-labelledby="repTitle">
+      <div class="rep-head">
+        <div><h2 id="repTitle">——</h2><div class="sub" id="repSub"></div></div>
+        <div class="stamp" id="repStamp"><b id="repGrade">A</b><span data-i18n="rating"></span></div>
+      </div>
+      <div class="rep-board board">
+        <div class="board-row" style="border:0;padding:0 0 4px"><span class="bl" data-i18n="avg"></span></div>
+        <div class="ba"><span class="led from" id="repBefore">0</span><span class="led to good" id="repAfter">0</span><span class="u" data-i18n="min"></span></div>
+        <div class="verdict" id="repLine"></div>
+      </div>
+      <div class="rep-grid" id="repGrid"></div>
+      <div class="rep-sec" id="repLines"></div>
+      <div class="rep-sec rep-two"><div id="repSt"></div><div id="repTodo"></div></div>
+      <div class="hist-wrap">
+        <h3 data-i18n="hist"></h3>
+        <canvas id="histCanvas" width="600" height="190"></canvas>
+        <div class="legend"><span><i style="background:var(--ink-3)"></i><span data-i18n="without"></span></span><span><i style="background:var(--accent)"></i><span data-i18n="yours"></span></span><span style="margin-left:auto" data-i18n="minutesAxis"></span></div>
+      </div>
+      <div class="row"><button class="btn" id="repNew" type="button" data-i18n="newCity"></button><button class="btn primary" id="repClose" type="button" data-i18n="keep"></button></div>
+    </div>
+  </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

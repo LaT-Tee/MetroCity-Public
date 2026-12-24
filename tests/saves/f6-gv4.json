@@ -1,0 +1,60 @@
+{
+ "made": "by the game as it was at commit 591d31d",
+ "seed": 404,
+ "geo": "coast",
+ "gv": 4,
+ "stage": 1,
+ "months": 36,
+ "stations": 55,
+ "lines": [
+  [
+   1,
+   12,
+   false
+  ],
+  [
+   2,
+   20,
+   false
+  ],
+  [
+   3,
+   7,
+   false
+  ],
+  [
+   4,
+   6,
+   false
+  ],
+  [
+   5,
+   16,
+   false
+  ]
+ ],
+ "pop": 3683887,
+ "riders": 1044523,
+ "streets": 7916,
+ "names": [
+  {
+   "s": 2656213692,
+   "k": "core"
+  },
+  {
+   "s": 2656213692,
+   "k": "north"
+  },
+  {
+   "k": "downtown"
+  },
+  {
+   "s": 3610381546,
+   "k": "south"
+  },
+  {
+   "s": 3610381546,
+   "k": "east"
+  }
+ ]
+}

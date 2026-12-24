@@ -1,0 +1,54 @@
+{
+ "made": "by the game as it was at commit b62bfea",
+ "seed": 606,
+ "geo": "coast",
+ "gv": 4,
+ "stage": 1,
+ "months": 36,
+ "stations": 41,
+ "lines": [
+  [
+   1,
+   11,
+   false
+  ],
+  [
+   2,
+   7,
+   false
+  ],
+  [
+   3,
+   17,
+   false
+  ],
+  [
+   4,
+   10,
+   false
+  ]
+ ],
+ "pop": 3861250,
+ "riders": 921020,
+ "streets": 7928,
+ "names": [
+  {
+   "s": 2984686321,
+   "k": "west"
+  },
+  {
+   "s": 2984686321,
+   "k": "south"
+  },
+  {
+   "s": 2454020805,
+   "k": "plaza"
+  },
+  {
+   "k": "downtown"
+  },
+  {
+   "k": "st_rail"
+  }
+ ]
+}
