@@ -3,7 +3,7 @@
 //   node tests/visual.mjs --dist <build dir> --out <shots dir> [--dsf 2]     take the pictures
 //   node tests/visual.mjs --compare <A1,A2,…> <B1,B2,…>                      compare the runs of two builds
 // The pictures depend on the machine's fonts and rasteriser, so the baseline is made on the same machine from the build
-// being compared against (see docs/perf-baseline.md), not kept in the repository.
+// being compared against (see README.md), not kept in the repository.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { open, arg, playwright } from './lib.mjs'
