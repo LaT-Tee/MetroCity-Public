@@ -2,6 +2,7 @@
   "name": "metro-city",
   "private": true,
   "version": "1.0.0",
+  "license": "MIT",
   "description": "地铁织城 — a procedural city metro-building game",
   "type": "module",
   "scripts": {

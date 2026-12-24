@@ -112,3 +112,7 @@ scripts/smoke.mjs       npm run check 用的自检脚本
 ## 第三方
 
 3D 画面使用 [three.js](https://threejs.org/)（MIT 许可）。字体为 Noto Sans SC / JP、Barlow Condensed、DotGothic16（SIL OFL 1.1，许可全文见 `public/fonts/OFL-*.txt`）。
+
+## 许可证
+
+本项目以 [MIT 许可证](LICENSE) 发布。`public/fonts/` 里的字体不在其内，仍按各自的 SIL OFL 1.1 许可。
