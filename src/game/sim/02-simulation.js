@@ -45,14 +45,15 @@ function buildGraph(){
    - through service: where a line ends at a station of another line and the other line carries on roughly the same way,
      its trains continue onto that line (the way subway lines run through onto suburban railways). */
 function throughRunning(){
-  const key=lines.map(L=>L.id+':'+L.stops.join('.')+(L.loop?'o':'')).join('|')+'#'+stations.length;
+  const key=lines.map(L=>L.id+':'+L.stops.join('.')+(L.loop?'o':'')+(L.br?'b'+L.br:'')).join('|')+'#'+stations.length;
   if(throughRunning.key===key) return throughRunning.res;
   const built=lines.filter(L=>L.stops.length>=2), shared=new Set(), pairs=[], thru=[], adjOf=(L,id)=>{ const k=L.stops.indexOf(id), n=L.stops.length, o=[]; if(k<0) return o; if(k>0||L.loop) o.push(L.stops[(k-1+n)%n]); if(k<n-1||L.loop) o.push(L.stops[(k+1)%n]); return o; };
   for(let i=0;i<built.length;i++) for(let j=i+1;j<built.length;j++){ const A=built[i], B=built[j];
     for(const id of A.stops){ if(!B.stops.includes(id)) continue; const na=adjOf(A,id), nb=adjOf(B,id); if(!na.some(x=>nb.includes(x))) continue;
-      shared.add(A.id+'@'+id); shared.add(B.id+'@'+id); pairs.push([A.id,B.id,id]); } }
+      if(lineKey(A)!==lineKey(B)){ shared.add(A.id+'@'+id); shared.add(B.id+'@'+id); } pairs.push([A.id,B.id,id]); } }      /* (a line and its own branch side by side are still one line's trains) */
   for(const A of built){ if(A.loop) continue;
     for(const end of [0,1]){ const n=A.stops.length, st=end?A.stops[n-1]:A.stops[0], pr=end?A.stops[n-2]:A.stops[1], s=stById(st), p=stById(pr); if(!s||!p) continue;
+      if(A.br&&!end){ const q=brThru(A); if(q) thru.push(q); continue; }      /* a branch's trains run on along its own line */
       let best=null;
       for(const B of built){ if(B===A) continue; const kb=B.stops.indexOf(st); if(kb<0) continue;
         for(const dir of [1,-1]){ let kn=kb+dir; if(B.loop) kn=(kn+B.stops.length)%B.stops.length; else if(kn<0||kn>=B.stops.length) continue;
@@ -100,7 +101,7 @@ function runSim(){ const g=runSimGen(); let r; while(!(r=g.next()).done); return
 function* runSimGen(){
   refreshExpress();
   // travel times through the network only change when the network does: reuse all shortest paths month to month
-  const gsig=railNet().map(r=>Math.round(r.s)).join(',')+'@'+stations.length+'#'+lines.map(L=>L.id+':'+L.stops.join('.')+':'+(L.loop?1:0)+':'+(L.kind||'')+':'+(L.svc||0)+':'+(L.xs?L.xs.map(x=>x.join('.')).join('/'):'')+':'+Math.round(lineLength(L)*100)).join('|');
+  const gsig=railNet().map(r=>Math.round(r.s)).join(',')+'@'+stations.length+'#'+lines.map(L=>L.id+':'+L.stops.join('.')+':'+(L.loop?1:0)+':'+(L.kind||'')+':'+(L.svc||0)+':'+(L.xs?L.xs.map(x=>x.join('.')).join('/'):'')+':'+Math.round(lineLength(L)*100)+(L.br?'b'+L.br:'')).join('|');
   let gr, sp;
   if(runSim.gsig===gsig&&runSim.sp){ gr=runSim.gr; sp=runSim.sp; }
   else { gr=buildGraph(); const csr=toCSR(gr.adj); sp=[];
@@ -118,7 +119,7 @@ function* runSimGen(){
     for(let r=0;r<RS;r++){ const d=dist(RL[r].x,RL[r].y,x,y); if(d<WALK_R) o.push([S+r,d*WALK_F/WALK_V,1]); }      // a railway station in walking distance: from it on by train (the wait is added for the start)
     return o; };
   // nearby stations per person only change when the stations change or the person moves
-  const sig=stations.length+':'+nextSid+':'+stations.reduce((h,s)=>(h*31+s.id)|0,7)+':'+RL.map(r=>Math.round(r.s)).join(','), fresh=runSim.sig!==sig; runSim.sig=sig;
+  const sig=stations.length+':'+nextSid+':'+stations.reduce((h,s)=>(h*31+s.id)|0,7)+':'+RL.map(r=>Math.round(r.s)).join(','), fresh=runSim.sig!==sig; runSim.sig=null;      /* (kept once everyone is done: a measurement broken off half-way must not leave the rest with the stations of before) */
   let cA=0; const cY=spN?900:1500; for(const a of A){ if(++cA%cY===0) yield;      /* with the railway each person is weighed twice: pause more often */
     a.tm=Infinity; a.bo=-1; a.bd=-1; a.tmR=Infinity; a.rl=0;
     if(S<2) continue;
@@ -129,6 +130,7 @@ function* runSimGen(){
     for(const [o,wo] of oc){ if(o>=S) continue; const so=spN[o].d; for(const [d,wd] of dc){ if(o===d||d>=S) continue; const tt=wo+so[d]+wd; if(tt<a.tm){ a.tm=tt; a.bo=o; a.bd=d; } } }
     let tR=a.tm-1e-9; for(const [o,wo] of oc){ const so=sp[o].dm; for(const [d,wd] of dc){ if(o===d) continue; const tt=wo+so[d]+wd; if(tt<tR){ tR=tt; a.tmR=tt; a.boR=o; a.bdR=d; } } }
   }
+  runSim.sig=sig;
   if(!runSim.reach){ const r={}; for(let o=0;o<S;o++){ let c=0; for(let d=0;d<S;d++) if(d!==o&&sp[o].d[d]<25) c++; r[stations[o].id]=S>1?c/(S-1):0; } runSim.reach=r; } const stReach=runSim.reach;
   yield; let load=1, share=0; const wPer=G.popTotal*0.55/A.length;
   if(!spN) for(let it=0;it<5;it++){ if(it===2) yield;
@@ -148,13 +150,14 @@ function* runSimGen(){
     runSim.railC=cU; }
   yield; let sumT=0, sumT0=0, sumF=0, sumF0=0, sumTn=0, sumT0n=0, nN=0, nFar=0;
   const lineRide=new Float64Array(lines.length), expRide=new Float64Array(lines.length), stBoard=new Float64Array(S), stAl=new Float64Array(S), stRail=new Float64Array(S), railX=new Float64Array(RS); let railRide=0;
+  const FM=lines.some(L=>L.br)?lines.map((L,i)=>L.br?Math.max(0,lines.findIndex(M=>M.id===L.br)):i):null, famRide=FM?new Float64Array(lines.length):null;      /* riders of a line with its branches: someone who rides on from one onto the other is one rider */
   for(const a of A){
     a.tr=roadTime(a,load); a.t=a.p*a.tm+(1-a.p)*a.tr; if(!isFinite(a.t)) a.t=a.tr; sumT+=a.t; sumT0+=a.t0;
     if(isFar(a)) nFar++; else { sumTn+=a.t; sumT0n+=a.t0; nN++; }
     sumF+=1+CONG*a.dens*load; sumF0+=1+CONG*a.dens;
     if(a.p>0.01&&a.bo>=0){
-      const seen=new Set(), seenX=new Set(), q=spN&&!a.rl?spN[a.bo]:sp[a.bo], V=q.d.length; let u=q.L?a.bd+V:a.bd, rl=false, first=-1, last=-1, pn=-1;
-      while(u!==-1){ const n=q.L?u%V:u, nd=gr.nodes[n]; if(nd.line>=0&&!seen.has(nd.line)){ seen.add(nd.line); lineRide[nd.line]+=a.p*wPer*2; } if(nd.svc&&!seenX.has(nd.line)){ seenX.add(nd.line); expRide[nd.line]+=a.p*wPer*2; }
+      const seen=new Set(), seenX=new Set(), seenF=FM?new Set():null, q=spN&&!a.rl?spN[a.bo]:sp[a.bo], V=q.d.length; let u=q.L?a.bd+V:a.bd, rl=false, first=-1, last=-1, pn=-1;
+      while(u!==-1){ const n=q.L?u%V:u, nd=gr.nodes[n]; if(nd.line>=0&&!seen.has(nd.line)){ seen.add(nd.line); lineRide[nd.line]+=a.p*wPer*2; if(FM&&!seenF.has(FM[nd.line])){ seenF.add(FM[nd.line]); famRide[FM[nd.line]]+=a.p*wPer*2; } } if(nd.svc&&!seenX.has(nd.line)){ seenX.add(nd.line); expRide[nd.line]+=a.p*wPer*2; }
         if(nd.rail!=null) rl=true; else if(nd.line>=0){ const h=nd.st; if(last<0) last=h; first=h; }
         if(pn>=0&&RS&&(pn<S)!==(n<S)&&pn<S+RS&&n<S+RS){ const h=pn<S?pn:n, r=(pn<S?n:pn)-S, w=a.p*wPer*2; stRail[h]+=w; railX[r]+=w; }      /* a change between the metro and a train, counted at both stations */
         pn=n; if(u===a.bo) break; u=q.pv[u]; }
@@ -171,7 +174,7 @@ function* runSimGen(){
     f.n++; f.tr+=a.tr; f.p+=metroP(a); f.hx+=a.hx; f.hy+=a.hy; f.wx+=a.wx; f.wy+=a.wy; const tN=a.rl?a.tmN:a.tm; if(isFinite(tN)){ f.tm+=tN; f.nm++; } }
   const flows=[...fm.values()].filter(f=>f.n>=8).sort((a,b)=>b.n-a.n).slice(0,32).map(f=>{ const x=f.hx/f.n, y=f.hy/f.n, x2=f.wx/f.n, y2=f.wy/f.n; return {x,y,x2,y2,people:f.n*wP,car:f.tr/f.n,metro:f.nm>f.n*0.3?f.tm/f.nm:null,share:f.p/f.n,ideal:idealRail(dist(x,y,x2,y2)),idealMetro:idealRail(dist(x,y,x2,y2),true)}; });
   return {avg:sumT/A.length,avgN:nN?sumTn/nN:sumT/A.length,farPeople:nFar*wPer,share,load,cover:sumD?cov/sumD:0,riders:A.reduce((s,a)=>s+a.p,0)*wPer*2,
-    lineRide:Object.fromEntries(lines.map((L,i)=>[L.id,lineRide[i]])),expRide:Object.fromEntries(lines.map((L,i)=>[L.id,expRide[i]])),stBoard:Object.fromEntries(stations.map((s,i)=>[s.id,stBoard[i]])),stAlight:Object.fromEntries(stations.map((s,i)=>[s.id,stAl[i]])),
+    lineRide:Object.fromEntries(lines.map((L,i)=>[L.id,lineRide[i]])),famRide:FM?Object.fromEntries(lines.map((L,i)=>[L.id,famRide[i]])):null,expRide:Object.fromEntries(lines.map((L,i)=>[L.id,expRide[i]])),stBoard:Object.fromEntries(stations.map((s,i)=>[s.id,stBoard[i]])),stAlight:Object.fromEntries(stations.map((s,i)=>[s.id,stAl[i]])),
     stRail:RS?Object.fromEntries(stations.map((s,i)=>[s.id,stRail[i]])):{},railX:[...railX],
     railRide,jam:sumF/A.length,cost:(runSim.costSig===gsig?runSim.cost:(runSim.costSig=gsig,runSim.cost=totalCost())),flows,stReach};
 }

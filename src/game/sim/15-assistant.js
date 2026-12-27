@@ -82,12 +82,12 @@ function assistSig(r){ const P=n=>n.id!=null?stById(n.id):n; return r.type+'|'+(
 function assistValid(r){ if(!r||!r.nodes) return false; const onLine=id=>lines.some(M=>M.stops.length>=2&&M.stops.includes(id)), L=r.line?lineById(r.line):null, L2=r.line2?lineById(r.line2):null;
   if(r.line&&(!L||isParked(L)||L.stops.length<2)) return false; if(r.line2&&(!L2||isParked(L2))) return false;
   if(r.nodes.some(n=>n.id!=null&&!stById(n.id))) return false;
-  if(r.type==='exp') return !L.loop&&!isRapid(L)&&(L.svc||0)<r.tier; if(r.type==='rapid') return !isRapid(L)&&!L.loop;
+  if(r.type==='exp') return !L.loop&&!L.br&&!isRapid(L)&&(L.svc||0)<r.tier; if(r.type==='rapid') return !isRapid(L)&&!L.loop&&!L.br;
   if(r.type==='xfer'&&r.nodes[0].id!=null){ const S=stById(r.nodes[0].id), miss=[L,L2].filter(M=>!M.stops.includes(S.id)); return miss.length>0&&miss.every(M=>{ ensurePaths(M); return nearestOnLine(M,S.x,S.y).d<=3; }); }
   if(r.type==='ins'||r.type==='xfer'){ const n=r.nodes[0]; for(const M of (r.type==='xfer'?[L,L2]:[L])){ ensurePaths(M); const nr=nearestOnLine(M,n.x,n.y); if(!isFinite(nr.d)||nr.d>1.6||M.stops.some(id=>{ const q=stById(id); return q&&dist(q.x,q.y,n.x,n.y)<1.4; })) return false; } return true; }
   if(r.nodes.some(n=>n.id==null&&stations.some(s=>onLine(s.id)&&dist(s.x,s.y,n.x,n.y)<1.2))) return false;      /* a station has been built there since */
-  if(r.type==='ext'||r.type==='thru'){ if(L.loop) return false; const ids=r.atStart?L.stops.slice().reverse():L.stops; return r.nodes[0].id===ids[ids.length-1]&&!r.nodes.slice(1).some(n=>n.id!=null&&L.stops.includes(n.id)); }
-  if(r.type==='loop') return !L.loop&&r.nodes[0].id===L.stops[L.stops.length-1]&&r.nodes[r.nodes.length-1].id===L.stops[0]&&!(r.mid||[]).some(n=>n.id!=null&&L.stops.includes(n.id));
+  if(r.type==='ext'||r.type==='thru'){ if(L.loop||L.br&&r.atStart) return false; const ids=r.atStart?L.stops.slice().reverse():L.stops; return r.nodes[0].id===ids[ids.length-1]&&!r.nodes.slice(1).some(n=>n.id!=null&&L.stops.includes(n.id)); }
+  if(r.type==='loop') return !L.loop&&!L.br&&r.nodes[0].id===L.stops[L.stops.length-1]&&r.nodes[r.nodes.length-1].id===L.stops[0]&&!(r.mid||[]).some(n=>n.id!=null&&L.stops.includes(n.id));
   return true; }
 function assistJob(sugg){
   sugg=sugg||[];
@@ -98,7 +98,7 @@ function assistJob(sugg){
     for(const p of L.paths) for(let q=1;q<p.length;q++){ const a=p[q-1], b=p[q], m=Math.max(1,Math.ceil(dist(a[0],a[1],b[0],b[1]))), ang=Math.atan2(b[1]-a[1],b[0]-a[0]);
       for(let t=0;t<=m;t++){ const x=Math.round(lerp(a[0],b[0],t/m)), y=Math.round(lerp(a[1],b[1],t/m)); for(let dy=-6;dy<=6;dy++) for(let dx=-6;dx<=6;dx++){ const xx=x+dx, yy=y+dy; if(xx<0||yy<0||xx>=W||yy>=H) continue; const i2=yy*W+xx, r2=G.D[i2]>0.9?10:37; if(dx*dx+dy*dy<=r2){ lm[i2]=1; la[i2]=ang; } } }   // ~450 m in the dense core, ~900 m elsewhere
       const key=Math.floor((a[1]+b[1])/16)*1000+Math.floor((a[0]+b[0])/16); const bkt=ctx.bk.get(key); const sg={a,b,line:L.id}; if(bkt) bkt.push(sg); else ctx.bk.set(key,[sg]); } }
-  const pet=typeof petition!=='undefined'&&petition&&petition.key&&petNearest(petition.x,petition.y).d>PET_R?petition:null;      // a commission still unanswered
+  const pet=typeof petition!=='undefined'&&petition&&petition.key&&petServe(petition).g>0?petition:null;      // a commission still unanswered
   /* No plan may turn back on itself, whichever way it was arrived at. Each builder below checks its own shape in its
      own way, and between them they left three gaps: a turn of up to 104° was allowed at every stop, so two stops made a
      U-turn; a new line taken over as an extension had only its first step looked at; and in the dense middle of town
@@ -173,7 +173,7 @@ function assistJob(sugg){
   const interOf=full=>{ if(!gapPairs.length) return false; const pts=full.map(P).filter(Boolean); const near=c=>pts.some(p=>dist(p.x,p.y,c.x,c.y)<12); return gapPairs.some(([a,b])=>near(a)&&near(b)); };
   // option builders
   // ---- planner-based builders: lines between real destinations, validated like a planner would ----
-  const lineCount=new Map(); for(const L of lines) for(const id of new Set(L.stops)) lineCount.set(id,(lineCount.get(id)||0)+1);
+  const lineCount=new Map(); for(const L of lines) for(const id of new Set(L.stops)) if(!L.br||!lines.some(M=>M!==L&&lineKey(M)===L.br&&(!M.br||lines.indexOf(M)<lines.indexOf(L))&&M.stops.includes(id))) lineCount.set(id,(lineCount.get(id)||0)+1);      /* (a junction is no hub: it is all one line) */
   const M0=G.centers[0]; let cst=null; { let cd=1e9; for(const s of stations){ if(!lineCount.get(s.id)) continue; const d=dist(s.x,s.y,M0.x,M0.y); if(d<cd){ cd=d; cst=s; } } }
   const hubs=stations.filter(s=>(lineCount.get(s.id)||0)>=2||s===cst);
   const extraT=[]; for(const o of sugg){ if(o.type==='gap'||o.type==='proj') extraT.push({x:o.x,y:o.y,w:6e4}); else if(o.type==='slow'||o.type==='corr'){ extraT.push({x:o.x,y:o.y,w:5e4}); extraT.push({x:o.x2,y:o.y2,w:5e4}); } }
@@ -183,12 +183,12 @@ function assistJob(sugg){
     if(!inB(x,y,1)||G.water[Math.round(y)*W+Math.round(x)]) return null; return {x,y}; };
   const cleanWps=w=>{ const out=[]; for(const q of w){ if(!q) return null; const p=P(q), l=out[out.length-1]; if(l){ const lp=P(l); if(dist(lp.x,lp.y,p.x,p.y)<3.4){ if(l.id==null&&q.id!=null) out[out.length-1]=q; continue; } } if(q.id!=null&&out.some(o=>o.id===q.id)) return null; out.push(q); } return out; };
   const corridor=(A,B,hub)=>{ const pa=P(A), pb=P(B); if(!pa||!pb) return null; const near=c=>dist(c.x,c.y,pa.x,pa.y)<6||dist(c.x,c.y,pb.x,pb.y)<6;
-    const linesOf=q=>q.id!=null?lines.filter(L=>L.stops.length>=2&&L.stops.includes(q.id)).map(L=>L.id):[], touched=new Set([...linesOf(A),...linesOf(B)]);
+    const linesOf=q=>q.id!=null?lines.filter(L=>L.stops.length>=2&&L.stops.includes(q.id)).map(lineKey):[], touched=new Set([...linesOf(A),...linesOf(B)]);
     let via=planVia(anchors,pa,pb,near).map(planWp).filter(v=>{ const ls=linesOf(v); if(ls.some(l=>touched.has(l))) return false; ls.forEach(l=>touched.add(l)); return true; });   /* never visit a line twice */ if(hub&&!via.some(v=>v.id===hub.id)&&!(A.id===hub.id||B.id===hub.id)&&!linesOf({id:hub.id}).some(l=>touched.has(l))){ const dx=pb.x-pa.x, dy=pb.y-pa.y, l2=dx*dx+dy*dy||1, t=((hub.x-pa.x)*dx+(hub.y-pa.y)*dy)/l2;
       if(t>0.2&&t<0.8&&dist(pa.x+dx*t,pa.y+dy*t,hub.x,hub.y)<Math.sqrt(l2)*0.3){ via.push({id:hub.id}); via.sort((u,v)=>{ const p=P(u), q=P(v); return ((p.x-pa.x)*dx+(p.y-pa.y)*dy)-((q.x-pa.x)*dx+(q.y-pa.y)*dy); }); } }
     return cleanWps([A,...via,B]); };
   const seen=new Set(), once=k=>{ if(seen.has(k)) return false; seen.add(k); return true; }, wkey=w=>w.map(q=>q.id!=null?'s'+q.id:Math.round(q.x)+','+Math.round(q.y)).join('-');
-  function* ext(L,atStart,wps,src){ yield; if(L.loop||L.stops.length<2||!wps) return; const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr) return;
+  function* ext(L,atStart,wps,src){ yield; if(L.loop||L.br&&atStart||L.stops.length<2||!wps) return; const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr) return;
     const w=cleanWps([{id:e.id},...wps]); if(!w||w.length<2||!once('e'+L.id+atStart+wkey(w))) return;
     const own=new Set(L.stops); let nodes=planValidate(planChain(w),{ctx,own,skipLine:L.id,lead:[pr]});
     if(!nodes||nodes.length<2||nodes[0].id!==e.id||nodes.slice(1).some(n=>n.id!=null&&L.stops.includes(n.id))||tooLong(L,nodes)) return;
@@ -202,7 +202,7 @@ function assistJob(sugg){
     pushRes({type:'new',nodes,src},quickEstimate(base,nodes));
     // starting or ending at a line's terminus: build it as that line's extension instead (no change of trains, no extra line)
     for(const flip of [false,true]){ const ns=flip?nodes.slice().reverse():nodes, first=ns[0]; if(first.id==null) continue;
-      for(const L of lines){ if(L.loop||L.stops.length<2) continue; const atStart=L.stops[0]===first.id; if(!atStart&&L.stops[L.stops.length-1]!==first.id) continue;
+      for(const L of lines){ if(L.loop||L.stops.length<2) continue; const atStart=L.stops[0]===first.id; if(L.br&&atStart||!atStart&&L.stops[L.stops.length-1]!==first.id) continue;
         const ids=atStart?L.stops.slice().reverse():L.stops; if(ns.slice(1).some(n=>n.id!=null&&L.stops.includes(n.id))||tooLong(L,ns)||!assistTurnsOk([stById(ids[ids.length-2]),...ns.map(P)])) continue;
         const pr=stById(ids[ids.length-2]), e=stById(first.id); if(((P(ns[1]).x-e.x)*(e.x-pr.x)+(P(ns[1]).y-e.y)*(e.y-pr.y))<=0) continue;
         pushRes({type:'ext',line:L.id,atStart,nodes:ns,src},quickEstimate(base,[...ids.slice(0,-1).map(id=>({id})),...ns])); } } }
@@ -221,7 +221,7 @@ function assistJob(sugg){
     const chain=[...A.stops.slice(0,na.seg+1).map(id=>({id})),{x:o.x,y:o.y,nb,nbT:nd*1.12/METRO_V+DWELL},...A.stops.slice(na.seg+1).map(id=>({id}))];
     pushRes({type:'xfer',line:A.id,line2:B.id,nodes:[{x:o.x,y:o.y}],src},quickEstimate(base,chain)); }
   // a loop is estimated as its stop list written twice in a row: riding either way round is then a plain sub-chain
-  function* close(L,src){ yield; if(L.loop||L.stops.length<6||lineLength(L)<50) return; const a=stById(L.stops[L.stops.length-1]), b=stById(L.stops[0]); if(!a||!b) return; const d=dist(a.x,a.y,b.x,b.y); if(d<6||d>45) return;
+  function* close(L,src){ yield; if(L.loop||L.br||L.stops.length<6||lineLength(L)<50) return; const a=stById(L.stops[L.stops.length-1]), b=stById(L.stops[0]); if(!a||!b) return; const d=dist(a.x,a.y,b.x,b.y); if(d<6||d>45) return;
     const own=new Set(L.stops.filter(id=>id!==a.id&&id!==b.id)), w=corridor({id:a.id},{id:b.id}); if(!w||w.slice(1,-1).some(q=>q.id!=null&&L.stops.includes(q.id))) return;
     const nodes=planValidate(planChain(w),{ctx,own,skipLine:L.id,loop:true}); if(!nodes||nodes[0].id!==a.id||nodes[nodes.length-1].id!==b.id) return;
     const mid=nodes.slice(1,-1); if(mid.some(q=>q.id!=null&&L.stops.includes(q.id))) return;
@@ -230,7 +230,7 @@ function assistJob(sugg){
   // through-running: a line ending just short of another line's station, with that line carrying on the same way —
   // one more stretch of track and its trains can run straight through, so riders don't change
   function* thru(A,src){ yield; if(A.loop||A.stops.length<2) return;
-    for(const atStart of [false,true]){ const ids=atStart?A.stops.slice().reverse():A.stops, T=stById(ids[ids.length-1]), Pv=stById(ids[ids.length-2]); if(!T||!Pv) continue;
+    for(const atStart of [false,true]){ const ids=atStart?A.stops.slice().reverse():A.stops, T=stById(ids[ids.length-1]), Pv=stById(ids[ids.length-2]); if(!T||!Pv||A.br&&atStart) continue;
       const hx=T.x-Pv.x, hy=T.y-Pv.y, hl=Math.hypot(hx,hy)||1;
       for(const B of lines){ if(B===A||B.stops.length<3||B.stops.includes(T.id)) continue;
         B.stops.forEach((sid,kb)=>{ const S=stById(sid); if(!S||A.stops.includes(sid)) return; const d=dist(T.x,T.y,S.x,S.y); if(d<3.5||d>10) return;
@@ -241,7 +241,7 @@ function assistJob(sugg){
             const run=[]; for(let k=kb,g=0;g<B.stops.length;g++){ run.push({id:B.stops[k]}); k+=dir; if(B.loop) k=(k+B.stops.length)%B.stops.length; else if(k<0||k>=B.stops.length) break; }
             pushRes({type:'thru',line:A.id,line2:B.id,atStart,nodes,src},quickEstimate(base,[...ids.map(id=>({id})),...run],{v:lineV(A),dwell:lineDwell(A)})); } }); } } }
   // a long line with stations far apart: run it as a regional rapid line (faster trains, a little less often)
-  function* rapidConv(L,src){ yield; if(L.loop||isRapid(L)||L.stops.length<4) return; const len=lineLength(L); if(len<70||len/(L.stops.length-1)<7) return;
+  function* rapidConv(L,src){ yield; if(L.loop||L.br||isRapid(L)||L.stops.length<4) return; const len=lineLength(L); if(len<70||len/(L.stops.length-1)<7) return;
     const e=quickEstimate(base,L.stops.map(id=>({id})),RAPID_OPT); if(e) e.dAvg*=0.6;   // the estimate can't see the longer waits on short trips: be cautious
     pushRes({type:'rapid',line:L.id,nodes:L.stops.map(id=>({id})),src},e); }
   // a ring (or loop) line round downtown: it needn't be a circle. In a band around the given radius it picks, on every
@@ -278,7 +278,7 @@ function assistJob(sugg){
     const beyond=from=>{ const hx=pt.x-from.x, hy=pt.y-from.y, hl=Math.hypot(hx,hy)||1; let b=null, bs=0;
       for(const a of anchors){ const d=dist(a.x,a.y,pt.x,pt.y); if(d<8||d>30) continue; const c=((a.x-pt.x)*hx+(a.y-pt.y)*hy)/(d*hl); if(c<0.7) continue; const s=a.w*c/d; if(s>bs){ bs=s; b=a; } } return b?planWp(b):null; };
     const ends=[]; for(const L of lines){ if(L.loop||L.stops.length<2||L.stops.length>=STOP_CAP-3||lineLength(L)>=capOf(L)*0.9) continue;
-      for(const atStart of [false,true]){ const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr) continue;
+      for(const atStart of [false,true]){ const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr||L.br&&atStart) continue;
         const d=dist(e.x,e.y,pt.x,pt.y); if(d<5||d>55) continue; const dx=e.x-pr.x, dy=e.y-pr.y, cosA=((pt.x-e.x)*dx+(pt.y-e.y)*dy)/(d*(Math.hypot(dx,dy)||1)); if(cosA<(d<15?0.15:0.55)) continue;   /* a short hop may bend a little, a long extension must keep the line heading */ ends.push({L,atStart,e,score:d*(1.6-cosA)}); } }
     ends.sort((a,b)=>a.score-b.score).slice(0,3).forEach(o=>{ const w=corridor({id:o.e.id},T); if(!w) return; tasks.push(()=>ext(o.L,o.atStart,w.slice(1),src)); const bn=beyond(o.e); if(bn) tasks.push(()=>ext(o.L,o.atStart,cleanWps([...w.slice(1),bn]),src)); });
     const hs=hubs.map(h=>({h,d:dist(h.x,h.y,pt.x,pt.y)})).filter(o=>o.d>=7&&o.d<=60).sort((a,b)=>a.d-b.d).slice(0,2);
@@ -314,7 +314,7 @@ function assistJob(sugg){
     for(const [a,b] of gapPairs){ const A=snapWp(a.x,a.y)||{x:a.x,y:a.y}, Bw=snapWp(b.x,b.y)||{x:b.x,y:b.y}, d=dist(a.x,a.y,b.x,b.y);
       tasks.push(()=>fresh(corridor(A,Bw),0,true)); if(d<LEN_CAP*0.6) tasks.push(()=>fresh(corridor(A,Bw),0));
       for(const [from,to,T] of [[a,b,Bw],[b,a,A]]) for(const L of lines){ if(L.loop||L.stops.length<2) continue;
-        for(const atStart of [false,true]){ const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr) continue;
+        for(const atStart of [false,true]){ const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr||L.br&&atStart) continue;
           const de=dist(e.x,e.y,to.x,to.y); if(de>d*0.95||dist(e.x,e.y,from.x,from.y)>d*0.75) continue; const hx=e.x-pr.x, hy=e.y-pr.y, cs=((to.x-e.x)*hx+(to.y-e.y)*hy)/(de*(Math.hypot(hx,hy)||1)); if(cs<0.5) continue;
           const w=corridor({id:e.id},T); if(w) tasks.push(()=>ext(L,atStart,w.slice(1),0)); } } }
     if(lines.length>=4){ const ds=stations.filter(o=>lineCount.get(o.id)).map(o=>dist(o.x,o.y,M0.x,M0.y)).sort((a,b)=>a-b), mid=ds[Math.floor(ds.length*0.45)]||20; for(const r of [mid*0.5,mid*0.75,mid*1.0,mid*1.3]) if(r>=10) tasks.push(()=>ring(r,0)); }
@@ -332,7 +332,7 @@ function assistJob(sugg){
       put({type:'ins',line:L.id,nodes:[{x:px,y:py}]},quickEstimate(base,[...L.stops.slice(0,nr.seg+1).map(id=>({id})),{x:px,y:py},...L.stops.slice(nr.seg+1).map(id=>({id}))])); }
     if(petRes.length) return; yield;
     // a line end carried on to it: the nearest whose line would still be a sensible one (not doubling back, not too long). A line of its own, from the nearest station, only when no line can be carried on: it spends one of the lines the city has
-    const ends=[]; for(const L of lines){ if(L.loop||L.stops.length<2) continue; for(const atStart of [false,true]){ const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr) continue;
+    const ends=[]; for(const L of lines){ if(L.loop||L.stops.length<2) continue; for(const atStart of [false,true]){ const ids=atStart?L.stops.slice().reverse():L.stops, e=stById(ids[ids.length-1]), pr=stById(ids[ids.length-2]); if(!e||!pr||L.br&&atStart) continue;
         const d=dist(e.x,e.y,T.x,T.y); if(d<1||d>70||((T.x-e.x)*(e.x-pr.x)+(T.y-e.y)*(e.y-pr.y))/(d*(dist(e.x,e.y,pr.x,pr.y)||1))<-0.2) continue; ends.push({L,atStart,ids,e,d}); } }
     ends.sort((a,b)=>a.d-b.d);
     for(const o of ends.slice(0,8)){ const nodes=[{id:o.e.id},...mids(o.e),T]; if(tooLong(o.L,nodes)) continue; const rx={type:'ext',line:o.L.id,atStart:o.atStart,nodes}; if(!sound(rx)) continue; yield;
@@ -346,7 +346,7 @@ function assistJob(sugg){
   const revive=o=>{ const r=o.r; if(r.pet||!sound(r)) return null; let e=null;
     if(r.nodes.some(n=>n.id!=null&&!stById(n.id))||r.nodes.some(n=>n.id==null&&stations.some(s=>lineCount.get(s.id)&&dist(s.x,s.y,n.x,n.y)<3))) return null;      /* a station gone, or one built where it meant to put one */
     if(r.type==='new'){ if(left<=0||retraces(r.nodes)) return null; e=quickEstimate(base,r.nodes,r.kind==='rapid'?RAPID_OPT:undefined); }
-    else if(r.type==='ext'){ const L=lineById(r.line); if(!L||L.loop||isParked(L)||L.stops.length<2) return null; const ids=r.atStart?L.stops.slice().reverse():L.stops; if(r.nodes[0].id!==ids[ids.length-1]||r.nodes.slice(1).some(n=>n.id!=null&&L.stops.includes(n.id))||tooLong(L,r.nodes)) return null;
+    else if(r.type==='ext'){ const L=lineById(r.line); if(!L||L.loop||L.br&&r.atStart||isParked(L)||L.stops.length<2) return null; const ids=r.atStart?L.stops.slice().reverse():L.stops; if(r.nodes[0].id!==ids[ids.length-1]||r.nodes.slice(1).some(n=>n.id!=null&&L.stops.includes(n.id))||tooLong(L,r.nodes)) return null;
       e=quickEstimate(base,[...ids.slice(0,-1).map(id=>({id})),...r.nodes],{v:lineV(L),dwell:lineDwell(L),wait:lineWait(L)}); }
     else if(r.type==='ins'){ const L=lineById(r.line); if(!L||isParked(L)||L.stops.length<2) return null; ensurePaths(L); const n=r.nodes[0], nr=nearestOnLine(L,n.x,n.y); if(!isFinite(nr.d)||nr.d>1.5||L.stops.some(id=>{ const q=stById(id); return q&&dist(q.x,q.y,n.x,n.y)<3.5; })) return null;
       e=quickEstimate(base,[...L.stops.slice(0,nr.seg+1).map(id=>({id})),{x:n.x,y:n.y},...L.stops.slice(nr.seg+1).map(id=>({id}))]); }

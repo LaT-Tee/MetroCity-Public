@@ -12,7 +12,7 @@ const ACH=[
   ['cover1', c=>c.cover>=0.5], ['cover2', c=>c.cover>=0.75], ['pop1', c=>c.popGrow>=0.1], ['pop2', c=>c.popGrow>=0.25]
 ];
 function achContext(){
-  const cnt=new Map(); lines.forEach(L=>{ if(L.stops.length>=2) L.stops.forEach(id=>cnt.set(id,(cnt.get(id)||0)+1)); });
+  const cnt=lineCounts();
   let maxX=0; cnt.forEach(v=>maxX=Math.max(maxX,v));
   const F=G.fac, has=(x,y,r)=>stations.some(s=>cnt.get(s.id)&&dist(s.x,s.y,x,y)<r);
   const twin=G.centers.find(c=>c.type==='twin');

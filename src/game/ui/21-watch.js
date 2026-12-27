@@ -39,7 +39,10 @@ function buildJourney(a){
   const gr=runSim.gr, sp=runSim.sp, ids=runSim.ids; if(!gr||!sp||a.bo<0||a.bd<0||!sp[a.bo]||a.bo>=gr.S||a.bd>=gr.S) return null;
   const seq=spPath(a.bo,a.bd,runSim.spN&&!a.rl?runSim.spN:sp); if(!seq||seq.some(n=>gr.nodes[n].rail!=null)) return null;      /* the ride view follows metro trains only */
   const stOf=i=>stById(ids[i]), L0=i=>lines[i], TR=throughRunning(), ph=[]; let ride=null, rides=0, pend=null;
-  const endRide=()=>{ if(ride&&ride.ks.length>=2){ const q=makeRide(ride.L,ride.ks,rides===0||ride.fresh); if(!q) return false; ph.push(q); rides++; } ride=null; return true; };
+  const lay=(r,L,ks)=>{ if(ks.length>=2){ const q=makeRide(L,ks,rides===0||r.fresh); if(!q) return false; ph.push(q); rides++; } return true; };
+  // (from a line onto its own branch, or back, it is one train and one ride: r.on is the part of it before the junction. Where no train runs all of it, it is told as two)
+  const endRide=()=>{ const r=ride; ride=null; if(!r) return true; const all=[r]; while(all[0].on) all.unshift(all[0].on); const s=all.some(o=>o.L.br)?svcRide(all):null; if(s) return lay(all[0],s.L,s.ks);
+    for(const o of all){ if(o.on&&o.ks.length>=2) ph.push({k:'thru',A:o.on.L,B:o.L,st:o.st,dur:3.5}); if(!lay(o,o.L,o.ks)) return false; } return true; };
   for(let i=1;i<seq.length;i++){ const p=gr.nodes[seq[i-1]], c=gr.nodes[seq[i]];
     if(p.line<0&&c.line>=0){ const L=L0(c.line); if(!L) return null; if(rides>0) ph.push({k:'xfer',st:stOf(c.st),L,dur:4}); ride={L,ks:[c.k],fresh:true}; continue; }
     if(p.line>=0&&c.line===p.line){ if(ride) ride.ks.push(c.k); continue; }
@@ -48,7 +51,8 @@ function buildJourney(a){
       /* the other way: a train of B's line running on to A's end and through. The journey steps from the last stop before the join straight to the join, so the stop in between is put back */
       const back=th?null:TR.thru.find(o=>o.b===A.id&&o.a===B.id&&o.next===T&&o.st===B.stops[c.k]), kj=back?A.stops.indexOf(back.st):-1;
       if(kj>=0&&ride){ const seen=ride.ks.indexOf(kj); if(seen>=0){ ride.ks.length=seen+1; if(endRide()===false) return null; ph.push({k:'cross',A,B,st:stById(back.st),dur:4}); ride={L:B,ks:[c.k],fresh:true}; continue; }      /* (it had passed the join and come back: they change there) */
-        ride.ks.push(kj); if(endRide()===false) return null; ph.push({k:'thru',A,B,st:stById(back.st),dur:3.5}); ride={L:B,ks:[c.k]}; continue; }
+        ride.ks.push(kj); if(lineKey(A)===lineKey(B)){ ride={L:B,ks:[c.k],on:ride,st:stById(back.st)}; continue; } if(endRide()===false) return null; ph.push({k:'thru',A,B,st:stById(back.st),dur:3.5}); ride={L:B,ks:[c.k]}; continue; }
+      if(th&&ride&&lineKey(A)===lineKey(B)){ ride={L:B,ks:[B.stops.indexOf(T),c.k],on:ride,st:stById(T)}; continue; }
       if(endRide()===false) return null; if(th){ ph.push({k:'thru',A,B,st:stById(T),dur:3.5}); ride={L:B,ks:[B.stops.indexOf(T),c.k]}; }
       else { ph.push({k:'cross',A,B,st:stOf(c.st),dur:4}); ride={L:B,ks:[c.k],fresh:true}; } continue; }
     if(p.line>=0&&c.line<0){ if(endRide()===false) return null; } }
@@ -64,8 +68,8 @@ function pickRider(){
   return best; }
 // riding a train from somewhere along its line to the end of the line
 function pickTrain(L,k0,dir){
-  const built=lines.filter(l=>l.stops.length>=2); if(!built.length) return null;
-  if(!L){ const w=built.map(l=>Math.sqrt((sim&&sim.lineRide[l.id])||1)), tot=w.reduce((a,b)=>a+b,0); let r=Math.random()*tot; L=built[0]; for(let i=0;i<built.length;i++){ r-=w[i]; if(r<=0){ L=built[i]; break; } } }
+  const built=trainLines().filter(l=>l.stops.length>=2); if(!built.length) return null;
+  if(!L){ const w=built.map(l=>Math.sqrt((sim&&sim.lineRide[(l.own||l).id])||1)), tot=w.reduce((a,b)=>a+b,0); let r=Math.random()*tot; L=built[0]; for(let i=0;i<built.length;i++){ r-=w[i]; if(r<=0){ L=built[i]; break; } } }
   const n=L.stops.length; if(dir==null) dir=Math.random()<0.5?1:-1; if(k0==null) k0=dir>0?Math.floor(Math.random()*Math.max(1,n-2)):n-1-Math.floor(Math.random()*Math.max(1,n-2));
   const ks=[]; if(L.loop){ for(let g=0;g<n;g++) ks.push(((k0+dir*g)%n+n)%n); } else { for(let k=k0;k>=0&&k<n;k+=dir) ks.push(k); }
   if(ks.length<2) return null; const q=makeRide(L,ks,true); if(!q) return null; q.t0=0;
@@ -78,7 +82,7 @@ function nextSubject(force){
   watch.subj=s; watch.scroll=0; renderWatchBar(); if(watch.view==='3d'&&w3d.ready&&w3d.active&&last){ w3dVeil(true); w3d.forceCut=true; w3d.camPos=null; w3dUvReset(); } }
 // ---- decorative trains: the same motion the map draws, as a function
 function trainGeom(L){ if(L._tgV!==netVersion||!L._tg){ const pts=linePathPts(L), cum=new Float64Array(pts.length); for(let i=1;i<pts.length;i++) cum[i]=cum[i-1]+dist(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]); L._tg={pts,cum}; L._tgV=netVersion; } return L._tg; }
-function trainAt(L,k){ const {pts,cum}=trainGeom(L), len=cum[cum.length-1], n=Math.max(2,Math.round(len/16)), per=L.loop?len:len*2, v=lineV(L)*0.85;
+function trainAt(L,k){ const {pts,cum}=trainGeom(L), len=cum[cum.length-1], n=L.sv?L.sv.n:Math.max(2,Math.round(len/16)), per=L.loop?len:len*2, v=lineV(L)*0.85;
   const [u,dir]=decoU(L,trainT*v,k,n,per,len), i=Math.max(1,trainSeg(cum,u)), f=(u-cum[i-1])/((cum[i]-cum[i-1])||1);
   const x=lerp(pts[i-1][0],pts[i][0],f), y=lerp(pts[i-1][1],pts[i][1],f), hx=(pts[i][0]-pts[i-1][0])*dir, hy=(pts[i][1]-pts[i-1][1])*dir, hl=Math.hypot(hx,hy)||1;
   return {x,y,hx:hx/hl,hy:hy/hl,u,dir,len,n,speed:v*5*speedMul*(paused?0:1)}; }
@@ -135,19 +139,20 @@ function renderWatchBar(){
   const sw=c.L?`<i class="sw" style="background:${lineColor(c.L)}">${c.L.num}</i>`:'<i class="sw walk"></i>';
   const html=`${sw}<span class="t"><b>${c.a}</b><small>${c.b}</small></span>`; if(el.dataset.h!==html){ el.innerHTML=html; el.dataset.h=html; }
   const in3=watch.view==='3d', aboard=in3&&!!watch.st&&(watch.st.mode==='ride'||watch.st.mode==='thru'); $('#cv3d').classList.toggle('seat',watch.win===1&&aboard);      /* the carriage window and the cab are round the picture only while on the train, not on the platform */ $('#wWin').hidden=!in3;   /* where to look from is a 3D choice only: the drone, the window seat, the driver's cab. The buttons say what a press leads to */
-  { const tx=(q,s)=>{ const e=$(q); if(e.textContent!==s) e.textContent=s; }; tx('#wWinT',t('wSeats')[watch.win]); tx('#w3d b',in3?'2D':'3D'); tx('#w3d span',t(in3?'wTo2':'wTo3')); } $('#cabFr').hidden=!(watch.win===2&&aboard); $('#seatFr').hidden=!(watch.win===1&&aboard); }
+  { const tx=(q,s)=>{ const e=$(q); if(e.textContent!==s) e.textContent=s; }; tx('#wWinT',t('wSeats')[watch.win]); tx('#w3d b',in3?'2D':'3D'); tx('#w3d span',t(in3?'wTo2':'wTo3')); } { const c=$('#cabFr'), s=$('#seatFr'), c0=!(watch.win===2&&aboard), s0=!(watch.win===1&&aboard); if(c.hidden!==c0||s.hidden!==s0){ c.hidden=c0; s.hidden=s0; w3d.beat=frame.due=0; } }      /* (what lies behind these frames is not drawn, see w3dPane: when one comes or goes the next picture does not wait for its turn) */
+}
 // a tap on a train boards it, heading the way it is going
 function trainFromDeco(L,k){ const g=trainAt(L,k), sc=stopCum(L); let k0=0; if(g.dir>0){ for(let j=0;j<sc.length;j++) if(sc[j]<=g.u) k0=j; } else { k0=sc.length-1; for(let j=sc.length-1;j>=0;j--) if(sc[j]>=g.u) k0=j; }
   return pickTrain(L,Math.min(k0,L.stops.length-1),g.dir); }
 function trainNear(wx,wy){ let best=null, bd=Math.max(0.12,(touchMode?18:12)/cam.s);
-  for(const L of lines){ if(L.stops.length<2) continue; const n=trainAt(L,0).n; for(let k=0;k<n;k++){ const g=trainAt(L,k), d=dist(g.x,g.y,wx,wy); if(d<bd){ bd=d; best={L,k}; } } } return best; }
+  for(const L of trainLines()){ if(L.stops.length<2) continue; const n=trainAt(L,0).n; for(let k=0;k<n;k++){ const g=trainAt(L,k), d=dist(g.x,g.y,wx,wy); if(d<bd){ bd=d; best={L,k}; } } } return best; }
 // what a click at this point would do while watching: board a train, put one on the line, or nothing
 function watchHit(wx,wy){ return trainNear(wx,wy)?'train':lineAt(wx,wy)?'line':null; }
 function watchTap(wx,wy){
   const best=trainNear(wx,wy);
   if(best){ const s=trainFromDeco(best.L,best.k); if(s){ watch.subj=s; watch.user=0; renderWatchBar(); return true; } }
   // anywhere else on a line: a train is put on the track right there, heading one way or the other, and followed
-  const L=lineAt(wx,wy); if(L){ const s=trainAtPoint(L,wx,wy); if(s){ watch.subj=s; watch.user=0; renderWatchBar(); return true; } } return false; }
+  const L=trainOf(lineAt(wx,wy)); if(L){ const s=trainAtPoint(L,wx,wy); if(s){ watch.subj=s; watch.user=0; renderWatchBar(); return true; } } return false; }
 function trainAtPoint(L,wx,wy){ const {pts,cum}=trainGeom(L), len=cum[cum.length-1]; let bu=0, bd=1e9;
   for(let i=1;i<pts.length;i++){ const a=pts[i-1], b=pts[i], dx=b[0]-a[0], dy=b[1]-a[1], l2=dx*dx+dy*dy||1, f=clamp(((wx-a[0])*dx+(wy-a[1])*dy)/l2,0,1), d=Math.hypot(wx-a[0]-dx*f,wy-a[1]-dy*f); if(d<bd){ bd=d; bu=cum[i-1]+f*(cum[i]-cum[i-1]); } }
   const sc=stopCum(L), n=sc.length; let dir=Math.random()<0.5?1:-1;

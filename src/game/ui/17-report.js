@@ -5,7 +5,7 @@ function openReport(){
   const grade=imp>=33?'S':imp>=24?'A':imp>=15?'B':imp>=7?'C':'D';
   const city=nm({k:cityKey()}), km=(lines.reduce((s,L)=>s+lineLength(L),0)*CELL_KM).toFixed(0);
   $('#repTitle').textContent=t('repTitle',{c:city});
-  $('#repSub').textContent=t('repSub',{l:activeLineCount(),s:lineCounts().size,km,inv:fmtMoney(sim.cost)});
+  $('#repSub').textContent=tOne('repSub',{l:activeLineCount(),s:lineCounts().size,km,inv:fmtMoney(sim.cost)});
   $('#repGrade').textContent=grade; $('#repStamp').style.color=grade==='S'||grade==='A'?'var(--accent)':grade==='D'?'var(--bad)':'var(--ink)';
   $('#repBefore').textContent=baseline.avg.toFixed(1); $('#repAfter').textContent=sim.avg.toFixed(1); $('#repAfter').classList.toggle('good',sim.avg<baseline.avg);
   $('#repLine').textContent=t('repCut',{p:imp.toFixed(1)})+t('verdict')[grade];
@@ -16,17 +16,17 @@ function openReport(){
   // the network itself: interchanges, stop spacing, how hard each kilometre of track works
   const built=lines.filter(L=>L.stops.length>=2), cnt=lineCounts(), xfer=[...cnt.values()].filter(n=>n>1).length;
   const kmAll=built.reduce((s,L)=>s+lineLength(L),0)*CELL_KM, gaps=built.reduce((s,L)=>s+L.stops.length-(L.loop?0:1),0);
-  const ride=L=>sim.lineRide[L.id]||0;
-  cells.push([t('cXfer'),fmtN(xfer),t('stations')],[t('cSpacing'),gaps?(kmAll/gaps).toFixed(2):'—','km'],[t('cPerKm'),kmAll?fmtN(built.reduce((s,L)=>s+ride(L),0)/kmAll):'—',t('people')]);
+  const fam=built.filter(L=>!L.br), kids=L=>built.filter(M=>M.br===L.id), RD=sim.famRide||sim.lineRide, ride=L=>RD[L.id]||0;      /* a line with its branches is one line here */
+  cells.push([t('cXfer'),fmtN(xfer),t('stations')],[t('cSpacing'),gaps?(kmAll/gaps).toFixed(2):'—','km'],[t('cPerKm'),kmAll?fmtN(fam.reduce((s,L)=>s+ride(L),0)/kmAll):'—',t('people')]);
   $('#repGrid').innerHTML=cells.map(([k,v,u,n])=>`<div><div class="k">${k}</div><div class="v">${v}<small>${u}</small></div>${n?`<div class="n">${n}</div>`:''}</div>`).join('');
   // every line: ends, stops, length, riders, riders per km, end-to-end time on its fastest train, service
   $('#repLines').innerHTML=built.length?`<h3>${t('repLinesT')}</h3><table class="rep-tbl"><thead><tr><th>${t('colLine')}</th><th>${t('colSt')}</th><th>${t('colKm')}</th><th>${t('colRide')}</th><th class="hide-s">${t('colPerKm')}</th><th>${t('colTime')}</th><th class="hide-s">${t('colSvc')}</th></tr></thead><tbody>${
-    built.slice().sort((a,b)=>ride(b)-ride(a)).map(L=>{ const a=stById(L.stops[0]), b=stById(L.stops[L.stops.length-1]), km=lineLength(L)*CELL_KM, [t0,t1]=L.loop?[0,0]:svcTimes(L);
-      const ends=L.loop?t('loopTitle',{a:nm(a.name)}):t('lineTitle',{a:nm(a.name),b:nm(b.name)});
-      return `<tr><td><span class="swatch" style="background:${lineColor(L)}"></span>${lineName(L)}<small>${ends}</small></td><td>${L.stops.length}</td><td>${km.toFixed(1)}</td><td>${fmtN(ride(L))}</td><td class="hide-s">${km?fmtN(ride(L)/km):'—'}</td><td>${L.loop?'—':Math.round(L.svc?t1:t0)+t('minU')}</td><td class="svc hide-s">${t('svcName')[L.loop?0:L.svc||0]}</td></tr>`; }).join('')}</tbody></table>`:'';
+    fam.slice().sort((a,b)=>ride(b)-ride(a)).map(L=>{ const K=kids(L), end=M=>stById(M.stops[M.stops.length-1]), a=stById(L.stops[0]), b=end(L), km=[L,...K].reduce((s,M)=>s+lineLength(M),0)*CELL_KM, [t0,t1]=L.loop?[0,0]:svcTimes(L);
+      const ends=(L.loop?t('loopTitle',{a:nm(a.name)}):t('lineTitle',{a:nm(a.name),b:nm(b.name)}))+(K.length?` · ${t('brEnds',{s:K.map(M=>nm(end(M).name)).join(t('sep'))})}`:'');
+      return `<tr><td><span class="swatch" style="background:${lineColor(L)}"></span>${lineName(L)}<small>${ends}</small></td><td>${new Set([L,...K].flatMap(M=>M.stops)).size}</td><td>${km.toFixed(1)}</td><td>${fmtN(ride(L))}</td><td class="hide-s">${km?fmtN(ride(L)/km):'—'}</td><td>${L.loop?'—':Math.round(L.svc?t1:t0)+t('minU')}</td><td class="svc hide-s">${t('svcName')[L.loop?0:L.svc||0]}</td></tr>`; }).join('')}</tbody></table>`:'';
   // the busiest stations (boardings plus alightings) and what the suggestions still point at
   const busy=stations.filter(s=>cnt.get(s.id)).map(s=>({s,n:(sim.stBoard[s.id]||0)+(sim.stAlight[s.id]||0)})).sort((a,b)=>b.n-a.n).slice(0,6);
-  $('#repSt').innerHTML=busy.length?`<h3>${t('repStT')}</h3><ol>${busy.map(o=>`<li>${nm(o.s.name)} <b>${fmtN(o.n)}</b>${(cnt.get(o.s.id)||0)>1?`<small>${t('xferMark')} · ${[...lines].filter(L=>L.stops.length>=2&&L.stops.includes(o.s.id)).map(lineName).join(t('sep'))}</small>`:''}</li>`).join('')}</ol>`:'';
+  $('#repSt').innerHTML=busy.length?`<h3>${t('repStT')}</h3><ol>${busy.map(o=>`<li>${nm(o.s.name)} <b>${fmtN(o.n)}</b>${(cnt.get(o.s.id)||0)>1?`<small>${t('xferMark')} · ${lineNames(built.filter(L=>L.stops.includes(o.s.id))).join(t('sep'))}</small>`:''}</li>`).join('')}</ol>`:'';
   const todo=(lastSugg||[]).filter(o=>o.text).slice(0,4);
   $('#repTodo').innerHTML=built.length?`<h3>${t('repTodoT')}</h3>${todo.length?`<ol>${todo.map(o=>`<li>${o.text}</li>`).join('')}</ol>`:`<ol style="list-style:none;padding:0"><li>${t('repTodoNone')}</li></ol>`}`:'';
   showHide($('#report'),true); drawHist();

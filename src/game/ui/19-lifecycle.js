@@ -41,11 +41,11 @@ function persist(now){ const my=++saveSeq; if(!G||!G.rn||!G.agents) return; save
   savePend=true; saveSoon().then(u=>{ if(my!==saveSeq) return; savePend=false; if(!slotWrite(u)) saveLast(); }).catch(e=>{ if(my===saveSeq) savePend=false; console.warn(e); }); }
 // time that has gone by since is worth saving too (a city left to grow is saved but twice a year), unless the page is on its way out because it kept failing
 const saveDue=()=>!!persistT||!!G&&months!==saveMonth&&!errFix;
-function persistFlush(){ if(savePend||saveDue()){ persistT=null; persist(true); } }
+function persistFlush(){ renameKeep(); if(savePend||saveDue()){ persistT=null; persist(true); } }
 // saving serialises the whole network: during play it waits for a quiet moment instead of landing on a busy frame
 let persistT=null; function persistSoon(){ if(persistT) return; const go=()=>{ persistT=null; persist(); }; persistT=window.requestIdleCallback?requestIdleCallback(go,{timeout:4000}):setTimeout(go,1200); }
 // the page goes out of sight: what was waiting for a quiet moment is saved now, by the worker as ever; the page goes away: whatever is not saved yet, on the spot
-addEventListener('pagehide',persistFlush); document.addEventListener('visibilitychange',()=>{ if(document.hidden&&saveDue()){ persistT=null; persist(); } });
+addEventListener('pagehide',persistFlush); document.addEventListener('visibilitychange',()=>{ if(document.hidden) renameKeep(); if(document.hidden&&saveDue()){ persistT=null; persist(); } });
 // what belongs to the city that is being left: the ride along, a flight of the map, news still to be told, whatever is pointed at or open
 function leaveCity(){ if(watch.on) setWatch(false); camAnim=null; toastQ.length=0; unpinTip(); $('#tip').hidden=true; hover=hoverWorld=hoverRail=hoverFlow=null; pinHover=listHover=null; renameOpen=colorOpen=kindOpen=null; lastSugg=[]; drag=null; }
 function newCity(seed,saved,geo){ if(G) leaveCity(); bldCache=new Map(); bldVer++;
@@ -56,7 +56,7 @@ function newCity(seed,saved,geo){ if(G) leaveCity(); bldCache=new Map(); bldVer+
     stations.forEach(s=>{ if(!s.name||typeof s.name==='string'||s.name.r) s.name=nameStation(s.x,s.y); });
     if(saved.pp) try{ pathsRead([...lines,...parked],saved.pp); }catch(e){}
     [...lines,...parked].forEach(L=>{ if(L.nm!=null){ const v=cleanName(L.nm); if(v) L.nm=v; else delete L.nm; } });      /* a name given in the game: read back as it would be typed */
-    [...lines,...parked].forEach((L,i)=>{ if(L.ci==null) L.ci=(L.num-1)%LINE_COLORS.length; ensurePaths(L); });
+    [...lines,...parked].forEach((L,i)=>{ if(L.ci==null) L.ci=(L.num-1)%LINE_COLORS.length; ensurePaths(L); }); brCheck();      /* (a version from before branches may have changed the lines they belong to) */
     if(G.dRestored){ todRestoreJ(); jobBack(growth.lag); if(!folkBack()) relocate(0.7); growth.lastBaseD=Float32Array.from(G.D); } else if(activeLineCount()){ sim=runSim(); for(let k=0;k<40;k++){ growthTick(); relocate(0.03); } growth.active=true; } }
   if(!G.rn) rnBuild(); else { if(saved) for(const f of [G.fac.airport,...(G.fac2||[]).filter(o=>o.t==='air')]) airportClear(f,G.dRestored);      /* every airfield is cleared again on load, whatever the save: no street, house or resident on it */
     rnWaterTidy(G.rn); rnPruneAir(); if((G.airV||1)<6) railRoadsRelay(); facAccess(); if((G.airV||1)<5) airRoadsRelay(); airAccess(); facReach(); } G.airV=6;

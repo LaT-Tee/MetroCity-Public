@@ -101,7 +101,8 @@ function drawStatic(camK,rest,px,lw,LM,ugA){
     ctx.setLineDash([lw*0.9,lw*0.8]); ctx.strokeStyle=lineColor(L); ctx.globalAlpha=0.4; ctx.lineWidth=lw*0.55; ctx.stroke(L._pk); ctx.setLineDash([]); ctx.globalAlpha=1; }
   for(const L of lines){ if(!L._path||L.stops.length<2||!lineSeen(L,LM)) continue; ctx.strokeStyle=C.halo; ctx.globalAlpha=0.85; ctx.lineWidth=lw+2.4*px; if(L._pU&&ugA>0.5) ctx.stroke(L._pA); else ctx.stroke(L._path); ctx.globalAlpha=1; }
   const ordered=lines.slice().sort((a,b)=>(a.id===activeLineId)-(b.id===activeLineId));
-  for(const L of ordered){ if(!L._path||L.stops.length<2||!lineSeen(L,LM)) continue; const sel=L.id===activeLineId, dim=activeLineId&&!sel; if(sel){ ctx.strokeStyle=C.halo; ctx.lineWidth=lw*1.15+3*px; ctx.stroke(L._path); } const la=dim?0.42:1; ctx.globalAlpha=la; ctx.strokeStyle=lineColor(L); ctx.lineWidth=sel?lw*1.15:lw;
+  const AF=activeLineId?lineKey(lineById(activeLineId)||{id:activeLineId}):null;      /* the line in hand, its branches with it: the others stand back */
+  for(const L of ordered){ if(!L._path||L.stops.length<2||!lineSeen(L,LM)) continue; const sel=L.id===activeLineId, dim=AF&&lineKey(L)!==AF; if(sel){ ctx.strokeStyle=C.halo; ctx.lineWidth=lw*1.15+3*px; ctx.stroke(L._path); } const la=dim?0.42:1; ctx.globalAlpha=la; ctx.strokeStyle=lineColor(L); ctx.lineWidth=sel?lw*1.15:lw;
     if(L._pU&&ugA>0.01){ ctx.stroke(L._pA); ctx.globalAlpha=la*(1-0.5*ugA); ctx.stroke(L._pU); ctx.globalAlpha=la; if(ugA>0.5){ ctx.setLineDash([lw*0.5,lw*0.9]); ctx.strokeStyle=C['card-solid']; ctx.lineWidth=lw*0.16; ctx.globalAlpha=la*0.8; ctx.stroke(L._pU); ctx.setLineDash([]); ctx.globalAlpha=la; ctx.strokeStyle=lineColor(L); ctx.lineWidth=sel?lw*1.15:lw; } } else ctx.stroke(L._path);
     if(isRapid(L)){ ctx.strokeStyle=C['card-solid']; ctx.lineWidth=(sel?lw*1.15:lw)*0.3; ctx.setLineDash([lw*1.6,lw*1.1]); ctx.stroke(L._path); ctx.setLineDash([]); }   // rapid lines: a railway-style dashed core
     ctx.globalAlpha=1; }
@@ -143,7 +144,7 @@ function draw(){
     stSeen=skey&&rest&&!moving?skey:''; }
   // stroke preview
   if(stroke&&stroke.drawing){ drawBusy=true;
-    const L=stroke.L, col=L?lineColor(L):LINE_COLORS[freeLine().ci];
+    const L=stroke.L||stroke.br, col=L?lineColor(L):LINE_COLORS[freeLine().ci];
     const from=stroke.from, pts=[[from.x,from.y]]; for(const p of stroke.raw){ const l=pts[pts.length-1]; if(dist(p[0],p[1],l[0],l[1])>=0.6) pts.push(p); }
     pts.push(stroke.pen); const sm=chaikin(pts,2);
     ctx.strokeStyle=C.halo; ctx.globalAlpha=0.8; ctx.lineWidth=lw+2.4*px; ctx.beginPath(); ctx.moveTo(sm[0][0],sm[0][1]); sm.forEach(p=>ctx.lineTo(p[0],p[1])); ctx.stroke();
@@ -152,7 +153,7 @@ function draw(){
   }
   drawTrains(lw); if(watch.on){ drawBusy=true; drawWatch(lw); } else { if(assistOn&&assist.top.length) drawBusy=true; drawAssist(lw); }      /* the assistant's dashes crawl */
   // stations
-  if(stCache.v!==netVersion){ const c=new Map(), fl=new Map(); lines.forEach(L=>L.stops.forEach(id=>{ c.set(id,(c.get(id)||0)+1); if(!fl.has(id)) fl.set(id,L); })); stCache={v:netVersion,cnt:c,fl}; }
+  if(stCache.v!==netVersion){ const c=new Map(), fl=new Map(); const fam=lines.some(L=>L.br)?new Set():null; lines.forEach(L=>L.stops.forEach(id=>{ if(fam){ const k=lineKey(L)+'@'+id; if(fam.has(k)) return; fam.add(k); } c.set(id,(c.get(id)||0)+1); if(!fl.has(id)) fl.set(id,L); })); stCache={v:netVersion,cnt:c,fl}; }
   const cnt=stCache.cnt, okey=camK+'|'+netVersion+'|'+months+'|'+drawDirty+'|'+LANG+'|'+(watch.on?1:0)+'|'+tool+'|'+bldVer+'|'+(G.projects||[]).length+'|'+(G.fac2||[]).length;
   overlay('st',okey,rest,()=>{ worldT();
   for(const s of stations){ if(!ptSeen(s.x,s.y,LM)) continue;
@@ -168,14 +169,14 @@ function draw(){
   } });
   if(hover&&stations.includes(hover)){ const s=hover, c=cnt.get(s.id)||0, rr=(c>1?lw*(0.95+0.2*Math.min(3,c-2)):lw*0.62)*(1+0.16*(s.lv||0)); ctx.beginPath(); ctx.arc(s.x,s.y,rr+3*px,0,Math.PI*2); ctx.strokeStyle=C.accent; ctx.lineWidth=2*px; ctx.stroke(); }      /* the station under the pointer */
   if(heatMode==='demand') drawFlows();
-  if(typeof petition!=='undefined'&&petition&&petition.key){ const q=petition, nr=petNearest(q.x,q.y), hw=vw/2/cam.s, hh=vh/2/cam.s, x0=Math.min(q.x-PET_R,nr.st&&nr.d<70?nr.st.x:q.x)-1, x1=Math.max(q.x+PET_R,nr.st&&nr.d<70?nr.st.x:q.x)+1, y0=Math.min(q.y-PET_R,nr.st&&nr.d<70?nr.st.y:q.y)-1, y1=Math.max(q.y+PET_R,nr.st&&nr.d<70?nr.st.y:q.y)+1;
+  if(typeof petition!=='undefined'&&petition&&petition.key){ const nr=petServe(petition), q=petPlace(petition), qr=q.r+q.h, hw=vw/2/cam.s, hh=vh/2/cam.s, x0=Math.min(q.x-qr,nr.st&&nr.d<70?nr.st.x:q.x)-1, x1=Math.max(q.x+qr,nr.st&&nr.d<70?nr.st.x:q.x)+1, y0=Math.min(q.y-qr,nr.st&&nr.d<70?nr.st.y:q.y)-1, y1=Math.max(q.y+qr,nr.st&&nr.d<70?nr.st.y:q.y)+1;
     if(x1>cam.x-hw&&x0<cam.x+hw&&y1>cam.y-hh&&y0<cam.y+hh) drawBusy=true; }      /* a commission's ring pulses and its dashes crawl: when they are in view */
   drawPetition();
   const SL=lineById(activeLineId);
   if(SL&&SL.xs&&SL.svc&&SL.xs.length){ for(const id of SL.stops){ const k=svcOf(SL,id); if(!k) continue; const st=stById(id), d=lw*0.42, y0=st.y+lw*1.35;
       for(let q=0;q<k;q++){ const x=st.x+(q-(k-1)/2)*d*2.1; ctx.beginPath(); ctx.arc(x,y0,d,0,Math.PI*2); ctx.fillStyle=SVC_COL[q+1]; ctx.fill(); ctx.strokeStyle=C.halo; ctx.lineWidth=lw*0.12; ctx.stroke(); } } }
   if(SL&&SL.stops.length>=2&&!SL.loop&&tool!=='erase'){ const rest=paused&&performance.now()-lastInteract>4000; if(!rest) drawBusy=true; const pulse=rest?0.5:0.5+0.5*Math.sin(performance.now()/260);      /* (paused and left alone: the ring holds still, and the map need not be drawn again thirty times a second for it) */
-    for(const id of [SL.stops[0],SL.stops[SL.stops.length-1]]){ const e=stById(id); ctx.beginPath(); ctx.arc(e.x,e.y,lw*(1.2+pulse*0.7),0,Math.PI*2); ctx.strokeStyle=lineColor(SL); ctx.globalAlpha=0.35+0.4*(1-pulse); ctx.lineWidth=2*px; ctx.stroke(); ctx.globalAlpha=1; } }
+    for(const id of lineEnds(SL)){ const e=stById(id); ctx.beginPath(); ctx.arc(e.x,e.y,lw*(1.2+pulse*0.7),0,Math.PI*2); ctx.strokeStyle=lineColor(SL); ctx.globalAlpha=0.35+0.4*(1-pulse); ctx.lineWidth=2*px; ctx.stroke(); ctx.globalAlpha=1; } }
   if(SL&&SL.stops.length>=2&&tool!=='erase'&&hoverWorld&&!(stroke&&stroke.drawing)){
     const sn=snapTarget(), col=lineColor(SL);
     if(sn&&sn.pt&&!sn.st){ const big=sn.kind==='xfer'; ctx.beginPath(); ctx.arc(sn.pt[0],sn.pt[1],big?lw*0.95:lw*0.62,0,Math.PI*2); ctx.fillStyle=C['card-solid']; ctx.globalAlpha=0.9; ctx.fill(); ctx.globalAlpha=1; ctx.strokeStyle=big?C.ink:col; ctx.lineWidth=big?Math.max(1.6*px,lw*0.32):lw*0.3; ctx.stroke(); }
@@ -186,7 +187,7 @@ function draw(){
   // pen marker / click ghost
   if(tool==='build'&&hoverWorld&&!(SL&&SL.stops.length>=2&&!(stroke&&stroke.drawing))){
     const tgt=hover||{x:hoverWorld[0],y:hoverWorld[1]};
-    if(!hover){ const L=stroke&&stroke.L?stroke.L:lineById(activeLineId); const col=L?lineColor(L):LINE_COLORS[freeLine().ci];
+    if(!hover){ const L=stroke&&(stroke.L||stroke.br)||lineById(activeLineId); const col=L?lineColor(L):LINE_COLORS[freeLine().ci];
       ctx.beginPath(); ctx.arc(tgt.x,tgt.y,lw*0.62,0,Math.PI*2); ctx.fillStyle=C['card-solid']; ctx.globalAlpha=0.85; ctx.fill(); ctx.globalAlpha=1; ctx.strokeStyle=col; ctx.lineWidth=lw*0.3; ctx.stroke(); }
   }
   if(focus||hoverSugg()!=null||floats.length||confetti.length) drawBusy=true;
@@ -200,14 +201,14 @@ function trackSlice(pts,cum,u0,u1,off){ const len=cum[cum.length-1]; u0=clamp(u0
   const a=at(u0), b=at(u1); let P=[a]; for(let i=a[2];i<b[2];i++) P.push(pts[i]); P.push(b); if(off){ if(P.length===2&&P[0][0]===P[1][0]&&P[0][1]===P[1][1]){ const i=a[2], dx=pts[i][0]-pts[i-1][0], dy=pts[i][1]-pts[i-1][1], l=Math.hypot(dx,dy)||1; P=[[a[0]-dy/l*off,a[1]+dx/l*off]]; P.push(P[0]); } else P=offsetPts(P,off); }
   ctx.beginPath(); ctx.moveTo(P[0][0],P[0][1]); for(let i=1;i<P.length;i++) ctx.lineTo(P[i][0],P[i][1]); return P[P.length-1]; }
 // where the k-th of n trains is on its line, and which way it is going: there and back again; on a loop every other train goes the other way round
-function decoU(L,run,k,n,per,len){ if(L.loop){ const nn=(n+1)>>1, u=((run+(k>>1)*per/nn)%per+per)%per; return k&1?[per-u,-1]:[u,1]; } const u=((run+k*per/n)%per+per)%per; return u>len?[per-u,-1]:[u,1]; }
+function decoU(L,run,k,n,per,len){ if(L.sv) return svcU(L.sv,run,k); if(L.loop){ const nn=(n+1)>>1, u=((run+(k>>1)*per/nn)%per+per)%per; return k&1?[per-u,-1]:[u,1]; } const u=((run+k*per/n)%per+per)%per; return u>len?[per-u,-1]:[u,1]; }
 function drawTrains(lw){
   ctx.lineCap='round'; ctx.lineJoin='round';
-  for(const L of lines){
+  for(const L of trainLines()){
     if(L.stops.length<2) continue; if(!paused) drawBusy=true;
     const {pts,cum}=trainGeom(L), len=cum[cum.length-1], TM=lw*5; if(len<1||!lineSeen(L,TM)) continue;
     const seen=u=>{ u=clamp(u,0,len); const i=Math.max(1,trainSeg(cum,u)), f=(u-cum[i-1])/((cum[i]-cum[i-1])||1); return ptSeen(lerp(pts[i-1][0],pts[i][0],f),lerp(pts[i-1][1],pts[i][1],f),TM); };      /* is the middle of a train anywhere near the view */
-    const n=Math.max(2,Math.round(len/16)), per=L.loop?len:len*2, v=lineV(L)*0.85, col=lineColor(L);
+    const n=L.sv?L.sv.n:Math.max(2,Math.round(len/16)), per=L.loop?len:len*2, v=lineV(L)*0.85, col=lineColor(L);
     for(let k=0;k<n;k++){
       let [u,dir]=decoU(L,trainT*v,k,n,per,len); if(!seen(u)) continue;
       const l=lw*2.6, w=lw*0.9, off=dir*DRIVE*lw*0.46;      /* each direction on its own side (the side traffic keeps to), so trains pass instead of running through each other */
@@ -311,16 +312,16 @@ function drawPenTag(){
   if(stroke&&stroke.drawing){
     const L=stroke.L, h=stationAt(tgtX,tgtY);
     const km=(plen([[stroke.from.x,stroke.from.y],...stroke.raw])*CELL_KM).toFixed(1);
-    if(h&&L&&L.stops[0]===h.id&&L.stops.length>=3) txt=t('tagLoop');
+    if(h&&L&&!L.br&&L.stops[0]===h.id&&L.stops.length>=3) txt=t('tagLoop');
     else if(h) txt=t('tagJoin');
     else if(!isLand(tgtX,tgtY)){ txt=whyNot(tgtX,tgtY); warn=true; }
-    else txt=km+' km  '+(stroke.type==='touch'?t('tagTouch'):t('tagSpace'));
+    else txt=(!L&&stroke.br?t('brName',{l:lineName(stroke.br)})+'  ':'')+km+' km  '+(stroke.type==='touch'?t('tagTouch'):t('tagSpace'));
   } else if(lineById(activeLineId)&&lineById(activeLineId).stops.length>=2){
-    const sn=snapTarget(); if(!sn||sn.kind==='has') return;
-    txt=sn.kind==='xfer'?t('tagXfer'):sn.kind==='add'?t('tagAdd'):t('tagOnto');
+    const sn=snapTarget(), bL=sn&&sn.kind==='has'&&tool==='build'&&strokeBase(sn.st).br; if(!sn||sn.kind==='has'&&!bL) return;
+    txt=bL?t('tagBranch',{l:lineName(bL)}):sn.kind==='xfer'?t('tagXfer'):sn.kind==='add'?t('tagAdd'):t('tagOnto');
   } else {
     if(tool!=='build') return;
-    if(hover) txt=t('tagStart'); else if(!isLand(tgtX,tgtY)){ txt=whyNot(tgtX,tgtY); warn=true; } else return;
+    if(hover){ const bR=strokeBase(hover).br; txt=bR?t('tagBranch',{l:lineName(bR)}):t('tagStart'); } else if(!isLand(tgtX,tgtY)){ txt=whyNot(tgtX,tgtY); warn=true; } else return;
   }
   const [x,y]=toScreen(tgtX,tgtY);
   ctx.font=`600 12px ${FONT()}`; const w=ctx.measureText(txt).width+14;

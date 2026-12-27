@@ -15,8 +15,8 @@ function mm3Sheet(cx,cy,px){ const pad=MM3.R*1.35, s=px/(2*MM3.R), n=Math.ceil(p
   const rn=G.rn; if(rn){ g.strokeStyle='#ffffff'; g.lineWidth=0.2; g.beginPath(); const hid=fcAll().hide; for(const e of rn.ea.keys()){ if(rn.ec[e]<2||hid.has(e)) continue; const a=rn.ea[e], b=rn.eb[e]; if(Math.max(rn.x[a],rn.x[b])<x0||Math.min(rn.x[a],rn.x[b])>x1||Math.max(rn.y[a],rn.y[b])<y0||Math.min(rn.y[a],rn.y[b])>y1) continue; g.moveTo(rn.x[a],rn.y[a]); g.lineTo(rn.x[b],rn.y[b]); } g.stroke(); }
   if(P2.rail){ g.strokeStyle='#8a8f98'; g.lineWidth=1.2/s; g.stroke(P2.rail); }
   for(const L of lines){ if(L.stops.length<2||!L._path) continue; g.strokeStyle=lineColor(L); g.lineWidth=3/s*(px/220+0.5); g.stroke(L._path); }
-  const on=new Set(), more=new Set(); for(const L of lines) if(L.stops.length>=2) for(const id of L.stops) (on.has(id)?more:on).add(id);
-  for(const st of stations){ if(!on.has(st.id)||st.x<x0||st.x>x1||st.y<y0||st.y>y1) continue; const r=(more.has(st.id)?4.2:2.8)/s*(px/300+0.5); g.beginPath(); g.arc(st.x,st.y,r,0,6.3); g.fillStyle='#fff'; g.fill(); g.lineWidth=r*0.45; g.strokeStyle='#2a3040'; g.stroke(); }
+  const cnt=lineCounts();
+  for(const st of stations){ if(!cnt.has(st.id)||st.x<x0||st.x>x1||st.y<y0||st.y>y1) continue; const r=(cnt.get(st.id)>1?4.2:2.8)/s*(px/300+0.5); g.beginPath(); g.arc(st.x,st.y,r,0,6.3); g.fillStyle='#fff'; g.fill(); g.lineWidth=r*0.45; g.strokeStyle='#2a3040'; g.stroke(); }
   MM3.x=cx; MM3.y=cy; MM3.s=s; MM3.x0=x0; MM3.y0=y0; }
 function mm3Draw(x,z,hx,hz){ const c=$('#mm3'); if(c.hidden){ c.hidden=false; c.title=t('mm3'); MM3.at=0; MM3.a=null; }
   // the turn of the map follows the train a little softly, the short way round

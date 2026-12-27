@@ -22,7 +22,7 @@ function* growthGen(){
   // each station's pull is a Gaussian; instead of evaluating exp() around every station we drop impulses and
   // blur them three times with a box filter (≈ Gaussian, cost independent of radius and of station count)
   const years=months/12, sig=5.5+Math.min(9,years*0.9);
-  const cnt=new Map(); lines.forEach(L=>{ if(L.stops.length>=2) L.stops.forEach(id=>cnt.set(id,(cnt.get(id)||0)+1)); });
+  const cnt=lineCounts();
   let anyS=false; const peak=2*Math.PI*sig*sig;
   const todEv=todTick(); growth.todEv=todEv;      /* stations grow with their towns (18-tod.js) */
   for(const s of stations){

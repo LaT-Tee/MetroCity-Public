@@ -17,7 +17,7 @@ function analyze(){
   if(analyze.xsig!==xsig){
     const xs=[], seen=[], boxes=built.map(L=>L.paths.map(p=>{ let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9; for(const q of p){ if(q[0]<x0)x0=q[0]; if(q[0]>x1)x1=q[0]; if(q[1]<y0)y0=q[1]; if(q[1]>y1)y1=q[1]; } return [x0,y0,x1,y1]; }));
     for(let i=0;i<built.length;i++) for(let j=i+1;j<built.length;j++){
-      const A=built[i], B=built[j];
+      const A=built[i], B=built[j]; if(lineKey(A)===lineKey(B)) continue;      /* (a line and its own branch have their junction) */
       A.paths.forEach((pa,ia)=>{ const ba=boxes[i][ia]; B.paths.forEach((pb,ib)=>{ const bb=boxes[j][ib]; if(ba[0]>bb[2]||bb[0]>ba[2]||ba[1]>bb[3]||bb[1]>ba[3]) return;
         for(let a=0;a<pa.length-1;a++) for(let b=0;b<pb.length-1;b++){
           const X=segX(pa[a],pa[a+1],pb[b],pb[b+1]); if(!X) continue;
@@ -46,7 +46,7 @@ function analyze(){
   cs.sort((a,b)=>b.score-a.score);
   const pickedC=[]; for(const c of cs){ if(pickedC.length>=1) break; if(dist(c.x,c.y,c.x2,c.y2)<14) continue; pickedC.push(c); out.push({type:'corr',...c}); }
   // 4. lines carrying far fewer riders per km than the rest
-  if(built.length>=2&&sim){ const rk=built.map(L=>({L,r:(sim.lineRide[L.id]||0)/Math.max(1,lineLength(L)*CELL_KM)})); const avg=rk.reduce((s,o)=>s+o.r,0)/rk.length;
+  if(built.length>=2&&sim){ const rk=built.filter(L=>!L.br).map(L=>({L,r:((sim.famRide||sim.lineRide)[L.id]||0)/Math.max(1,brKids(L).reduce((s,M)=>s+lineLength(M),lineLength(L))*CELL_KM)})); const avg=rk.reduce((s,o)=>s+o.r,0)/rk.length;
     for(const o of rk){ if(o.r<avg*0.35&&lineLength(o.L)*CELL_KM>2.5){ const pts=linePathPts(o.L), m=pts[Math.floor(pts.length/2)]; out.push({type:'weak',line:o.L.id,x:m[0],y:m[1],ratio:Math.round(o.r/avg*100),score:1}); } } }
   // 5. trips that still take too long, even where the metro exists
   if(sim&&sim.flows){ const lim=Math.max(38,sim.avg*1.15), picked=[];

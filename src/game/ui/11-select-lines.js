@@ -3,7 +3,7 @@ function lineAt(wx,wy){ let best=null,bd=10/cam.s; for(const L of lines){ if(L.s
 function selectLine(L){
   activeLineId=L.id; forceNew=false; renderLines(); updateBuildHint();
   if(L.loop) toast(t('toastSelected',{l:lineName(L)}));
-  else toast(t('toastSelected',{l:lineName(L)})+'  '+t('extendHint',{a:nm(stById(L.stops[0]).name),b:nm(stById(L.stops[L.stops.length-1]).name),l:lineName(L)}));
+  else toast(t('toastSelected',{l:lineName(L)})+'  '+t(L.br?'extendHintBr':'extendHint',{a:nm(stById(L.stops[0]).name),b:nm(stById(L.stops[L.stops.length-1]).name),l:lineName(L)}));
 }
 function cycleLine(dir){ const ls=lines.filter(l=>l.stops.length>=2); if(!ls.length) return; let i=ls.findIndex(l=>l.id===activeLineId); i=(i+dir+ls.length)%ls.length; if(tool==='erase') setTool('build'); selectLine(ls[i]); }
 function snapTarget(){
@@ -17,7 +17,7 @@ function snapTarget(){
 function spaceInsert(){
   const L=lineById(activeLineId); if(!L||L.stops.length<2){ toast(tTouch('toastSelectFirst')); return; }
   const sn=snapTarget(); if(!sn||sn.kind==='onto'){ toast(tTouch('toastMoveOnto',{l:lineName(L)})); return; }
-  if(sn.kind==='has'){ toast(t('toastHasStop')); return; }
+  if(sn.kind==='has'){ toast(t(strokeBase(sn.st).br?'toastHasBr':'toastHasStop')); return; }
   let st=sn.st;
   if(!st){ const [x,y]=sn.pt;
     if(!isLand(x,y)){ toast(whyNot(x,y)); return; }
@@ -27,6 +27,6 @@ function spaceInsert(){
   if(!L.stops.includes(st.id)) insertStation(L,st);
   joinCrossing(st,L);
   changed();
-  const ls=lines.filter(M=>M.stops.includes(st.id)&&M.stops.length>=2);
-  toast(ls.length>1?t('toastXfer',{s:nm(st.name),ls:ls.map(lineName).join(t('sep'))}):t('toastAdded',{l:lineName(L),s:nm(st.name)})); ls.length>1?SFX.xfer():SFX.station();
+  const ls=lineNames(lines.filter(M=>M.stops.includes(st.id)&&M.stops.length>=2));
+  toast(ls.length>1?t('toastXfer',{s:nm(st.name),ls:ls.join(t('sep'))}):t('toastAdded',{l:lineName(L),s:nm(st.name)})); ls.length>1?SFX.xfer():SFX.station();
 }

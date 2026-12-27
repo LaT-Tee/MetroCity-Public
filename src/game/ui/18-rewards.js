@@ -96,8 +96,8 @@ function yearReview(){
 }
 // export a clean transit map
 // the export's two styles: the map as it is ('geo'), or the schematic with every stretch at 45 degrees ('sch', see 31-schematic)
-let exStyle='geo'; try{ if(localStorage.getItem('mc-ex-style')==='sch') exStyle='sch'; }catch(e){}
-Object.assign(T.zh,{exGeo:'地图',exSch:'示意图'}); Object.assign(T.en,{exGeo:'Map',exSch:'Diagram'}); Object.assign(T.ja,{exGeo:'地図',exSch:'路線図'});
+let exStyle='geo', exNames=true; try{ if(localStorage.getItem('mc-ex-style')==='sch') exStyle='sch'; if(localStorage.getItem('mc-ex-names')==='0') exNames=false; }catch(e){}      // exNames: the stations' names, shown or left out
+Object.assign(T.zh,{exGeo:'地图',exSch:'示意图',exNm:'显示站名'}); Object.assign(T.en,{exGeo:'Map',exSch:'Diagram',exNm:'Station names'}); Object.assign(T.ja,{exGeo:'地図',exSch:'路線図',exNm:'駅名を表示'});
 /* The picture is made to a size the machine can carry (exMax: pixels in all, fewer on a phone), painted in strips so no second
    full copy of it is ever held, and everything it used is given back when the window closes. If a machine still cannot make it,
    it is made again at half the size. */
@@ -108,7 +108,7 @@ function exClose(){ EX.n++; showHide($('#exportModal'),false); liveMark(null); s
 const exPause=()=>new Promise(ok=>setTimeout(ok,0));
 async function exportMap(){ const my=++EX.n, ok=()=>my===EX.n;
   showHide($('#exportModal'),true); exDrop(); const img=$('#exImg'); img.alt=t('exportMaking');
-  { const sw=$('#exStyle'); if(sw){ setHTML(sw,['geo','sch'].map(k=>`<button type="button" data-exs="${k}" aria-pressed="${k===exStyle}">${t(k==='geo'?'exGeo':'exSch')}</button>`).join('')); } }
+  { const sw=$('#exStyle'); if(sw){ setHTML(sw,['geo','sch'].map(k=>`<button type="button" data-exs="${k}" aria-pressed="${k===exStyle}">${t(k==='geo'?'exGeo':'exSch')}</button>`).join('')); } const nb=$('#exNm'); nb.textContent=t('exNm'); nb.setAttribute('aria-checked',exNames); }
   $('#exTitle').textContent=t('exportTitle',{c:nm({k:cityKey()})}); $('#exSub').textContent=t('exportMaking');
   if(!w3d.active) w3dRelease(); liveMark('ex');      /* what the 3D view still holds on the graphics card is worth more here */
   await new Promise(r=>setTimeout(r,40));
@@ -121,8 +121,8 @@ async function exportMap(){ const my=++EX.n, ok=()=>my===EX.n;
 // paints the picture on the canvas given; null if another one was asked for meanwhile
 async function exPaint(out,mpx,ok){ const cx=out.getContext('2d');
     if(exStyle==='sch'&&lines.some(L=>L.stops.length>=2)){ const built=lines.filter(L=>L.stops.length>=2), used=stations.filter(st=>built.some(L=>L.stops.includes(st.id)));
-      const title=t('exportTitle',{c:nm({k:cityKey()})}), km=(built.reduce((a,L)=>a+lineLength(L),0)*CELL_KM).toFixed(0), stats=t('exportStats',{l:built.length,s:used.length,km,r:fmtN(sim?sim.riders:0)});
-      exportSchematic(cx,out,built,title,stats,FONT(),mpx); return {title,stats,tail:'-metro-diagram.png'}; }
+      const title=t('exportTitle',{c:nm({k:cityKey()})}), km=(built.reduce((a,L)=>a+lineLength(L),0)*CELL_KM).toFixed(0), stats=tOne('exportStats',{l:built.filter(L=>!L.br).length,s:used.length,km,r:fmtN(sim?sim.riders:0)});
+      return await exportSchematic(cx,out,built,title,stats,FONT(),mpx,exNames,ok)?{title,stats,tail:'-metro-diagram.png'}:null; }
     let x0=0,y0=0,x1=W,y1=H; const used=stations.filter(st=>lines.some(L=>L.stops.length>=2&&L.stops.includes(st.id)));
     if(used.length){ x0=Math.min(...used.map(s=>s.x))-12; x1=Math.max(...used.map(s=>s.x))+12; y0=Math.min(...used.map(s=>s.y))-18; y1=Math.max(...used.map(s=>s.y))+10;      /* framed on the network, with room for the names and the title: a young network fills the picture instead of sitting small in the middle of the whole area */
       let bw=x1-x0, bh=y1-y0; const cxm=(x0+x1)/2, cym=(y0+y1)/2; if(bw<bh*1.25) bw=bh*1.25; if(bh<bw/1.7) bh=bw/1.7; bw=Math.max(bw,56); bh=Math.max(bh,36);
@@ -142,7 +142,7 @@ async function exPaint(out,mpx,ok){ const cx=out.getContext('2d');
     const built=lines.filter(L=>L.stops.length>=2);
     for(const L of built){ cx.strokeStyle='#ffffff'; cx.lineWidth=lw+3/P; cx.stroke(L._path); }
     for(const L of built){ cx.strokeStyle=L.col||LINE_COLORS[L.ci]; cx.lineWidth=lw; cx.stroke(L._path); }
-    const cnt=new Map(); built.forEach(L=>L.stops.forEach(id=>cnt.set(id,(cnt.get(id)||0)+1)));
+    const cnt=lineCounts();
     for(const st of used){ const tr=(cnt.get(st.id)||0)>1, r=tr?lw*0.95:lw*0.6; cx.beginPath(); cx.arc(st.x,st.y,r,0,Math.PI*2); cx.fillStyle='#fff'; cx.fill(); cx.lineWidth=tr?lw*0.34:lw*0.3; cx.strokeStyle=tr?ink:(L0=>L0.col||LINE_COLORS[L0.ci])(built.find(L=>L.stops.includes(st.id))); cx.stroke(); }      /* in the line's own colour, a chosen one included */
     geomKey='';
     // labels in pixel space
@@ -154,19 +154,19 @@ async function exPaint(out,mpx,ok){ const cx=out.getContext('2d');
     let railKey=false; { const k=fs/14, rf=G.fac&&G.fac.station?[[G.fac.station,G.fac.station,{k:'rail'}],...(G.fac2||[]).filter(f=>f.t==='rail').map(f=>[f,facPoint(f),facName(f)])]:[];
       for(const [f,pt,nmo] of rf){ if(!inB(f.x,f.y,0)) continue; const [X,Y]=S(pt.x,pt.y-1.8); if(X<12*k||Y<24*k||X>out.width-12*k||Y>out.height) continue; const ln=railLinkedAt(f.x,f.y); railKey=railKey||ln;
         cx.save(); cx.translate(X,Y-12*k); cx.scale(k,k); withCtx(cx,()=>{ drawIcon('rail',0,0); if(ln) drawRailBadge(10,-10); }); cx.restore(); boxes.push([X-12*k,Y-24*k,X+17*k,Y]); lab(nm(nmo),X,Y+fs*0.55,fs*0.85,700,'#3c4252'); } }
-    for(const st of order){ const [X,Y]=S(st.x,st.y), tr=(cnt.get(st.id)||0)>1; lab(nm(st.name),X,Y-lw*P-fs*0.75,tr?fs*1.06:fs*0.92,tr?700:500,ink); }
+    if(exNames) for(const st of order){ const [X,Y]=S(st.x,st.y), tr=(cnt.get(st.id)||0)>1; lab(nm(st.name),X,Y-lw*P-fs*0.75,tr?fs*1.06:fs*0.92,tr?700:500,ink); }
     for(const c of G.centers){ const [X,Y]=S(c.x,c.y-c.s*0.3); if(X>0&&Y>0&&X<out.width&&Y<out.height) lab(nm(c.name),X,Y,fs*1.1,700,'#7a8095'); }
     // title block
     const pad=Math.round(out.width*0.02), tsz=Math.round(out.width*0.022);
     cx.textAlign='left'; cx.textBaseline='alphabetic';
     const title=t('exportTitle',{c:nm({k:cityKey()})}), km=(built.reduce((a,L)=>a+lineLength(L),0)*CELL_KM).toFixed(0);
-    const stats=t('exportStats',{l:built.length,s:used.length,km,r:fmtN(sim?sim.riders:0)});
+    const all=built.filter(L=>!L.br), stats=tOne('exportStats',{l:all.length,s:used.length,km,r:fmtN(sim?sim.riders:0)});
     cx.font=`900 ${tsz}px ${fam}`; const tw=cx.measureText(title).width; cx.font=`500 ${Math.round(tsz*0.42)}px ${fam}`; const sw=cx.measureText(stats).width;
     cx.fillStyle='rgba(255,255,255,.92)'; cx.fillRect(pad*0.6,pad*0.6,Math.max(tw,sw)+pad*0.9,tsz*1.95);
     cx.fillStyle=ink; cx.font=`900 ${tsz}px ${fam}`; cx.fillText(title,pad,pad*0.6+tsz*1.05); cx.fillStyle='#545b70'; cx.font=`500 ${Math.round(tsz*0.42)}px ${fam}`; cx.fillText(stats,pad,pad*0.6+tsz*1.7);
     // legend: just each line's name on its colour, in compact rows along the bottom-left, like a printed system map
     if(built.length){ const rh=Math.round(tsz*0.6), sw2=Math.round(rh*1.5), f1=`700 ${Math.round(rh*0.78)}px "Barlow Condensed", ${fam}`, f2=`600 ${Math.round(rh*0.66)}px ${fam}`;
-      const items=railKey?[...built,null]:built;      /* null: the key to the change badge */
+      const items=railKey?[...all,null]:all;      /* null: the key to the change badge */
       cx.font=f2; const nmW=Math.max(...items.map(L=>cx.measureText(L?lineName(L):t('tipRailCan')).width)), colW=sw2+rh*0.45+nmW+rh*0.9;
       const cols=Math.max(1,Math.min(items.length,Math.floor(out.width*0.62/colW))), rows=Math.ceil(items.length/cols);
       const bw2=cols*colW+rh*0.6, bh2=rows*rh*1.2+rh*0.6, bx=pad*0.6, by=out.height-pad*0.6-bh2;

@@ -1,7 +1,8 @@
 /* ================= express services: semi-fast, fast and express trains skip the smaller stops ================= */
 const SVC_MIN=[0,5,7,8], SVC_WAIT=[WAIT,3.2,4,5], SVC_SPEED=[1,1.1,1.2,1.3];
 const KEY_ST=new Set(['st_airport','st_airport2','st_rail','st_coach','rail2','rail2b','coach2','air2']);
-function lineCounts(){ const c=new Map(); lines.forEach(L=>{ if(L.stops.length>=2) L.stops.forEach(id=>c.set(id,(c.get(id)||0)+1)); }); return c; }
+// how many lines meet at each station (a line with its branches is one line: a junction is no interchange)
+function lineCounts(){ const c=new Map(), fam=lines.some(L=>L.br)?new Set():null; lines.forEach(L=>{ if(L.stops.length>=2) L.stops.forEach(id=>{ if(fam){ const k=lineKey(L)+'@'+id; if(fam.has(k)) return; fam.add(k); } c.set(id,(c.get(id)||0)+1); }); }); return c; }
 function stopScore(id,cnt){ const st=stById(id); const b=sim&&sim.stBoard&&sim.stBoard[id]!=null?sim.stBoard[id]+(sim.stAlight?sim.stAlight[id]||0:0):catchment(st)*0.6;
   const core=G.centers.some(c=>(c.type==='main'||c.name.k==='core'||c.name.k==='downtown'||c.name.k==='twincity')&&dist(c.x,c.y,st.x,st.y)<5)?3e5:0; return b+core+((cnt.get(id)||1)-1)*1.2e5+(KEY_ST.has(st.name.k)?6e5:0)+(st.tod||0)*1.5e5; }      /* a station that has grown into a big one is where the faster trains stop */
 // which stops each faster service calls at — chosen automatically from ridership, interchanges and key facilities
@@ -41,7 +42,7 @@ function svcTimes(L){
 function centreStop(L){ let best=null, bd=6; for(const c of G.centers){ if(!(c===G.centers[0]||c.cbd||c.name.k==='shi')) continue; for(const id of L.stops){ const o=stById(id), d=o?dist(o.x,o.y,c.x,c.y):1e9; if(d<bd){ bd=d; best=id; } } } return best; }
 /* (each line is worked out in a step of its own: the frame loop draws in between; an edit made meanwhile ends the round) */
 function* autoOps(){ const out=[], v0=netVersion; let base=null;
-  for(const L of lines){ const nx=(L.svc||0)+1; if(L.stops.length<2||L.loop||isRapid(L)||nx>3||L.stops.length<SVC_MIN[nx]||nx===3&&!centreStop(L)) continue;      /* a commuter express only on a line into a city centre; the time it saves (below) is the commuters' */
+  for(const L of lines){ const nx=(L.svc||0)+1; if(L.stops.length<2||L.loop||L.br||isRapid(L)||nx>3||L.stops.length<SVC_MIN[nx]||nx===3&&!centreStop(L)) continue;      /* a commuter express only on a line into a city centre; the time it saves (below) is the commuters' */
     const xs=expStops({stops:L.stops,loop:false,svc:nx}); if(xs.length<nx) continue; const ids=xs[nx-1]; ensurePaths(L);
     const cumL=[0]; L.paths.forEach((p,k)=>cumL.push(cumL[k]+plen(p)/METRO_V)); const pos=ids.map(id=>L.stops.indexOf(id)), segT=[]; for(let q=1;q<pos.length;q++) segT.push((cumL[pos[q]]-cumL[pos[q-1]])/SVC_SPEED[nx]+DWELL);
     yield; if(netVersion!==v0) break; if(!base){ base=estBase(); yield; if(netVersion!==v0) break; } const e=quickEstimate(base,ids.map(id=>({id})),{segT,wait:SVC_WAIT[nx]}); if(!e||!(e.dAvg<-0.04)) continue;

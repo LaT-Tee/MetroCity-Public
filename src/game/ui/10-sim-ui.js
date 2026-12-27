@@ -127,7 +127,7 @@ function drawMarker(focus,now){
   }
   ctx.restore();
 }
-function changed(save=true){ if(sim&&!pendingImpact) pendingImpact={avg:sim.avg,share:sim.share,cover:sim.cover,t:G.agents.map(a=>a.t),h:G.agents.map(a=>a.hx+a.wy*7)}; cleanup(); netVersion++; renderLines(); scheduleSim(); if(save) persist(); }
+function changed(save=true){ if(sim&&!pendingImpact) pendingImpact={avg:sim.avg,share:sim.share,cover:sim.cover,t:G.agents.map(a=>a.t),h:G.agents.map(a=>a.hx+a.wy*7)}; cleanup(); netVersion++; renderLines(); scheduleSim(); if(save) persist(); for(const L of cleanup.freed||[]) news(t('brLost',{l:lineName(L)}),3); }
 // one running animation per number; the text is only touched when the shown value changes
 const tweens={};
 function tween(key,to,fmt,el){
@@ -156,7 +156,7 @@ function updateMetrics(){
   $('#mInvest').textContent=fmtMoney(sim.cost);
   const ef=efficiency(); tween('eff',ef,v=>Math.round(v),$('#mEff')); $('#mEff').classList.toggle('good',ef>=70);
 }
-function renderStripe(){ setHTML($('#stripe'),lines.filter(L=>L.stops.length>=2).map(L=>`<i style="background:${lineColor(L)}"></i>`).join('')); }
+function renderStripe(){ setHTML($('#stripe'),lines.filter(L=>L.stops.length>=2&&!L.br).map(L=>`<i style="background:${lineColor(L)}"></i>`).join('')); }
 const ICONS={
   extend:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17c3 0 4-8 8-8s4 5 8 5"/><path d="M19 10v8M15 14h8"/></svg>',
   del:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
@@ -164,17 +164,21 @@ const ICONS={
   ok:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>'
 };
 // a line goes by the name the player gave it, if any; else by its number (by its own name in Japanese)
-const autoLineName=L=>LANG==='ja'&&L.stops.length>=2?jaLineName(L)||t('lineName',{n:L.num}):t('lineName',{n:L.num});
+const autoLineName=L=>L.br?branchName(L):LANG==='ja'&&L.stops.length>=2?jaLineName(L)||t('lineName',{n:L.num}):t('lineName',{n:L.num});
 const lineName=L=>L.nm||autoLineName(L);
 /* Naming a line: the pen by its title turns the title into a text box (a big one on a phone, and 16 px type so the
    phone does not zoom in); Enter, the tick or a press anywhere else keeps the name, Esc leaves it as it was, and an
-   empty box gives the line its own name back. Only a name the player gave is saved (a few bytes on that line). The
-   characters that could break the page's markup are left out as they are typed, and a name is at most 20 long. */
-let renameOpen=null;
-const cleanName=s=>[...String(s||'').replace(/[\u0000-\u001f<>&"'`\\]/g,'').replace(/\s+/g,' ').trim()].slice(0,20).join('');
+   empty box gives the line its own name back. What was typed is what is kept: a name that happens to be the line's own
+   as well stays when the line is renumbered or the language changes, nothing the box takes is cut off afterwards, and
+   the characters that could break the page's markup turn into the ones that look the same. Only a name the player gave
+   is saved (a few bytes on that line). */
+let renameOpen=null; const NAME_MAX=40;
+const nameSafe=s=>String(s||'').replace(/(^|[\s([{（「『【])"/g,'$1“').replace(/[<>&"'`\\]/g,c=>({'<':'＜','>':'＞','&':'＆','"':'”',"'":'’','`':'‘'})[c]||'＼');
+const cleanName=s=>[...nameSafe(s).replace(/[\u0000-\u001f]/g,'').replace(/\s+/g,' ').trim()].slice(0,NAME_MAX).join('').trim();
 function renameDone(keep){ const L=lineById(renameOpen), inp=$('#lineList .ln-input'); renameOpen=null;
-  if(L&&keep&&inp){ const v=cleanName(inp.value); if(v!==(L.nm||'')){ pushUndo(); if(v&&v!==autoLineName(L)) L.nm=v; else delete L.nm; drawDirty++; geomKey=''; netVersion++; persistSoon(); } }
+  if(L&&keep&&inp){ const v=cleanName(inp.value); if(v!==(L.nm||'')){ pushUndo(); if(v) L.nm=v; else delete L.nm; drawDirty++; geomKey=''; netVersion++; persistSoon(); } }
   if(inp) inp.blur(); renderLines(); }
+function renameKeep(){ if(renameOpen) renameDone(true); }      /* a name typed but not yet confirmed counts, too, when the city is saved, copied out or left */
 /* Japanese lines are named, not numbered, and the way a line is named depends on what it is, as in real Japanese cities:
    - loops:                     環状線 / 外環状線 / 〇〇環状線                       (大阪環状線)
    - airport links:             空港線 / 〇〇空港線 / 空港アクセス線                  (福岡空港線)
@@ -236,21 +240,35 @@ Object.assign(T.ja,{kindL:'種別',kindOff:'運休',kindD:{metro:'駅間が短�
 Object.assign(T.zh,{renameTip:'给线路起名或改名',renameOk:'保存名字'});
 Object.assign(T.en,{renameTip:'Name or rename this line',renameOk:'Save the name'});
 Object.assign(T.ja,{renameTip:'路線名をつける・変更する',renameOk:'名前を保存'});
+/* branches (see sim/20-branches and ui/38-branches) */
+Object.assign(T.zh,{brTag:'支线',brEnds:'支线到{s}',brName:'{l}支线',brNameTo:'{l}{s}支线',brToLine:'改为独立新线',brToBr:'改为{l}支线',kindDBr:'同一条线，部分列车直接开进来',kindDLine:'另起编号和颜色，单独发车',kindDJoin:'同号同色，部分列车直接开进来',
+  hintBrLine:'首末站拖出延伸，中间站拖出支线，线上按<b>空格</b>或点击加站，<b>Esc</b> 取消选择',hintBrLineT:'首末站拖出延伸，中间站拖出支线，点这条线加站',hintLoop:'车站拖出支线，线上按<b>空格</b>或点击加站，<b>Esc</b> 取消选择',hintLoopT:'车站拖出支线，点这条线加站',hintBranch:'末站拖出延伸，线上按<b>空格</b>或点击加站',hintBranchT:'末站拖出延伸，点线上加站',
+  tagBranch:'拖出{l}支线',toastBranch:'{l}：部分列车在{s}直接开进来，不用换乘',toastBrLine:'已改为独立的{l}',toastBrJoin:'已并入{l}，成为它的支线',brLost:'和原线断开的支线改成了{l}',toastDelBr:'{l}和它的 {n} 条支线已拆除，可撤销',toastOffBr:'{l}和它的 {n} 条支线停运，随时可以恢复',toastHasBr:'这里已经有车站了。按住它拖出，可以画支线',
+  svcBr:'支线列车每站都停，快车只在干线上开',lineRideBr:'&ensp;日客流 {r}（含支线）',extendHintBr:'从「{b}」按住拖出，继续画{l}',tipBranch:'支线从这里分出：部分列车开往{s}',tipOnBr:'支线：与干线直通'});
+Object.assign(T.en,{brTag:'Branch',brEnds:'branch to {s}',brName:'{l} branch',brNameTo:'{l} {s} branch',brToLine:'Make it a line of its own',brToBr:'Make it a branch of {l}',kindDBr:'The same line: some of its trains run on to it',kindDLine:'Its own number and colour, with trains of its own',kindDJoin:'Same number and colour; some trains run on to it',
+  hintBrLine:'Drag an end to extend, a station on the way to branch. <b>Space</b> or a click on the line adds a stop, <b>Esc</b> deselects',hintBrLineT:'Drag an end to extend, a station on the way to branch. Tap the line to add a stop',hintLoop:'Drag a station to branch. <b>Space</b> or a click on the line adds a stop, <b>Esc</b> deselects',hintLoopT:'Drag a station to branch. Tap the line to add a stop',hintBranch:'Drag its far end to extend. <b>Space</b> or a click on the track adds a stop',hintBranchT:'Drag its far end to extend. Tap the track to add a stop',
+  tagBranch:'Drag out a branch of {l}',toastBranch:'{l}: some trains turn off at {s}, no change needed',toastBrLine:'Now a line of its own: {l}',toastBrJoin:'Now a branch of {l}',brLost:'A branch cut off from its line is now {l}',toastDelBr:'{l} removed with its branches ({n}). Undo is available',toastOffBr:'{l} suspended with its branches ({n}). It can be reopened any time',toastHasBr:'There is a station here already. Drag out of it to draw a branch',
+  svcBr:'Branch trains call at every station; faster trains stay on the main line',lineRideBr:'&ensp;{r} riders/day with branches',extendHintBr:'Drag out of {b} to keep drawing {l}',tipBranch:'Branch: some trains turn off here for {s}',tipOnBr:'Branch: trains run through to the main line'});
+Object.assign(T.ja,{brTag:'支線',brEnds:'支線は{s}まで',brName:'{l}支線',brNameTo:'{l}{s}支線',brToLine:'独立した路線にする',brToBr:'{l}の支線にする',kindDBr:'同じ路線。一部の列車が乗り入れる',kindDLine:'別の番号と色。列車も別に走る',kindDJoin:'同じ番号と色。一部の列車が乗り入れる',
+  hintBrLine:'両端からドラッグで延伸、途中駅からは支線。線上で<b>スペース</b>かクリックで駅を追加、<b>Esc</b>で選択解除',hintBrLineT:'両端からドラッグで延伸、途中駅からは支線。路線をタップで駅を追加',hintLoop:'駅からドラッグで支線。線上で<b>スペース</b>かクリックで駅を追加、<b>Esc</b>で選択解除',hintLoopT:'駅からドラッグで支線。路線をタップで駅を追加',hintBranch:'終点からドラッグで延伸、線上で<b>スペース</b>かクリックで駅を追加',hintBranchT:'終点からドラッグで延伸、線上をタップで駅を追加',
+  tagBranch:'ドラッグで{l}の支線',toastBranch:'{l}：一部の列車が{s}から直接乗り入れ、乗り換えなし',toastBrLine:'独立した{l}になりました',toastBrJoin:'{l}の支線になりました',brLost:'本線から離れた支線は{l}になりました',toastDelBr:'{l}と支線{n}本を撤去しました（元に戻せます）',toastOffBr:'{l}と支線{n}本を運休しました。いつでも再開できます',toastHasBr:'ここにはすでに駅があります。ドラッグすると支線を描けます',
+  svcBr:'支線は各駅停車のみ。速い列車は本線だけで走ります',lineRideBr:'&ensp;1日 {r}（支線を含む）',extendHintBr:'{b}からドラッグして{l}を延伸',tipBranch:'ここから支線：一部の列車は{s}行き',tipOnBr:'支線：本線と直通'});
 // the third choice: 停运. The line is taken out of service as it stands (its stations, track and kind are kept) and put back the same way
-function parkLine(L){ if(L.stops.length<2||isParked(L)) return; pushUndo(); lines=lines.filter(M=>M!==L); parked.push(L); if(activeLineId===L.id) activeLineId=null; colorOpen=null; toast(t('toastOff',{l:lineName(L)})); netVersion++; changed(); updateBuildHint(); }
-function unparkLine(L,k){ if(!isParked(L)) return; if(activeLineCount()>=MAX_LINES){ toast(t('toastMax',{n:MAX_LINES})); return; } pushUndo(); parked=parked.filter(M=>M!==L); if(k==='rapid'){ L.kind='rapid'; L.svc=0; L.xs=null; } else delete L.kind; lines.push(L); lines.sort((a,b)=>a.num-b.num); toast(t('toastOn',{l:lineName(L),k:t(k==='rapid'?'kindRapid':'kindMetro')})); netVersion++; changed(); }
-function setLineKind(L,k){ if(k==='off') return parkLine(L); if(isParked(L)) return unparkLine(L,k); if((k==='rapid')!==isRapid(L)) toggleKind(L); }
+function parkLine(L){ if(L.stops.length<2||isParked(L)) return; pushUndo(); const dep=brNeeds(L).filter(M=>!isParked(M)), msg=t(dep.length?'toastOffBr':'toastOff',{l:lineName(L),n:dep.length}); delete L.pr; for(const M of dep) M.pr=1;      /* the branches that hang from it stop with it (pr: and start again with it) */
+  const gone=new Set([L,...dep]); lines=lines.filter(M=>!gone.has(M)); parked.push(...gone); if([...gone].some(M=>M.id===activeLineId)) activeLineId=null; colorOpen=null; toast(msg); netVersion++; changed(); updateBuildHint(); }
+function unparkLine(L,k){ if(!isParked(L)) return; const back=brBack(L); if(back.some(M=>!M.br)&&activeLineCount()>=MAX_LINES){ toast(t('toastMax',{n:MAX_LINES})); return; } pushUndo(); parked=parked.filter(M=>!back.includes(M)); if(!L.br){ if(k==='rapid'){ L.kind='rapid'; L.svc=0; L.xs=null; } else delete L.kind; } for(const M of back) delete M.pr; lines.push(...back); lines.sort(lineOrd); toast(t('toastOn',{l:lineName(L),k:t(isRapid(brRoot(L))?'kindRapid':'kindMetro')})); netVersion++; changed(); }
+function setLineKind(L,k){ if(k==='off') return parkLine(L); if(k==='line') return brSplit(L); if(k.startsWith('br:')) return brMerge(L,lineById(k.slice(3))); if(isParked(L)) return unparkLine(L,k); if(k!=='br'&&(k==='rapid')!==isRapid(L)) toggleKind(L); }
 // the line's colour: one from the palette, any colour at all, or back to the one it was given
 let colorOpen=null, kindOpen=null;      /* which line's colour or type menu is open: kept here, so the list can be redrawn under it without closing it */
-function setLineColor(L,c){ if((L.col||null)===(c||null)) return; pushUndo(); if(c) L.col=c; else delete L.col; netVersion++; if(typeof w3d!=='undefined'&&w3d) w3d.sig=''; changed(); }
+function setLineColor(L,c){ L=brRoot(L);      /* a branch is always in its line's colour */ if((L.col||null)===(c||null)) return; pushUndo(); if(c) L.col=c; else delete L.col; netVersion++; if(typeof w3d!=='undefined'&&w3d) w3d.sig=''; changed(); }
 function toggleKind(L){ if(L.stops.length<2) return; pushUndo(); if(isRapid(L)){ delete L.kind; toast(t('toastMetro',{l:lineName(L)})); } else { L.kind='rapid'; L.svc=0; L.xs=null; toast(t('toastRapid',{l:lineName(L)})); } netVersion++; changed(); }
 // announce through-running the moment it starts
 let thruSeen=null;
-function announceThrough(silent){ const T=throughRunning().thru, keys=new Set(T.map(o=>[o.a,o.b].sort().join('~')));
+function announceThrough(silent){ const T=throughRunning().thru.filter(o=>!o.br), keys=new Set(T.map(o=>[o.a,o.b].sort().join('~')));
   if(thruSeen&&!silent){ for(const o of T){ const k=[o.a,o.b].sort().join('~'); if(thruSeen.has(k)) continue; const A=lineById(o.a), B=lineById(o.b), s=stById(o.st); if(A&&B&&s){ toast(t('toastThru',{a:lineName(A),b:lineName(B),s:nm(s.name)})); SFX.xfer(); } break; } }
   thruSeen=keys; }
 function cycleSvc(L){
-  if(L.loop){ toast(t('svcLoop')); return; } if(isRapid(L)) return;   // rapid lines have no express tiers
+  if(L.br){ toast(t('svcBr')); return; } if(L.loop){ toast(t('svcLoop')); return; } if(isRapid(L)) return;   // rapid lines have no express tiers
   // upgrades only go up: at the top tier (or short of stations for the next) a click explains why and changes nothing
   const cur=L.svc||0, nx=cur+1; if(nx>3){ toast(t('svcTop',{l:lineName(L),s:t('svcName')[cur]})); return; }
   if(L.stops.length<SVC_MIN[nx]){ toast(t('svcNeed',{l:lineName(L),n:SVC_MIN[nx],s:t('svcName')[nx]})); return; }
@@ -260,34 +278,34 @@ function cycleSvc(L){
   netVersion++; changed();
 }
 function renderLines(){
-  renderStripe(); for(const L of lines) if(L.stops.length>=2&&!L.jaName) jaLineName(L);   // every finished line gets its Japanese name now, whatever the language shown
+  renderStripe(); for(const L of lines) if(L.stops.length>=2&&!L.jaName&&!L.br) jaLineName(L);   // every finished line gets its Japanese name now, whatever the language shown
   if(renameOpen&&document.activeElement&&document.activeElement.classList.contains('ln-input')) return;      // not while a name is being typed: the box would be lost
   const box=$('#lineList'); $('#lineCount').textContent=lines.length?' '+activeLineCount():'';
-  if(!lines.length){ setHTML(box,`<div class="empty">${tTouch('empty')}</div>`); return; }
-  setHTML(box,[...lines,...parked].sort((a,b)=>a.num-b.num).map(L=>{ const off=isParked(L);
-    const km=(lineLength(L)*CELL_KM).toFixed(1), rd=sim&&sim.lineRide[L.id]!=null?fmtN(sim.lineRide[L.id]):null;
+  if(!lines.length&&!parked.length){ setHTML(box,`<div class="empty">${tTouch('empty')}</div>`); return; }
+  setHTML(box,[...lines,...parked].sort(lineOrd).map(L=>{ const off=isParked(L), br=L.br&&brRoot(L)!==L, kids=!br&&!off&&lines.some(M=>M.br===L.id), RD=sim&&(kids&&sim.famRide||sim.lineRide);
+    const km=(lineLength(L)*CELL_KM).toFixed(1), rd=RD&&RD[L.id]!=null?fmtN(RD[L.id]):null, nst=L.stops.length-(br?1:0);      /* (the station a branch leaves from is its line's) */
     const first=stById(L.stops[0]), last=stById(L.stops[L.stops.length-1]);
     // Japanese lines, and lines the player named, go by their names, the ends after; other lines by their ends
     const ends=L.stops.length<2?'':L.loop?(LANG==='ja'&&!L.nm?'':t('loopTitle',{a:nm(first.name)})):t('lineTitle',{a:nm(first.name),b:nm(last.name)});
     const title=L.stops.length<2?lineName(L):LANG==='ja'||L.nm?lineName(L)+(ends?`<span class="ends">${ends}</span>`:''):ends;
-    const tRow=renameOpen===L.id?`<div class="nm-edit"><input class="ln-input" type="text" maxlength="40" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${t('renameTip')}" placeholder="${autoLineName(L)}" value="${L.nm||''}"><button type="button" class="icon-btn nm-ok" data-act="nmok" aria-label="${t('renameOk')}" title="${t('renameOk')}">${ICONS.ok}</button></div>`
+    const tRow=renameOpen===L.id?`<div class="nm-edit"><input class="ln-input" type="text" maxlength="${NAME_MAX}" enterkeyhint="done" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="${t('renameTip')}" placeholder="${autoLineName(L)}" value="${L.nm||''}"><button type="button" class="icon-btn nm-ok" data-act="nmok" aria-label="${t('renameOk')}" title="${t('renameOk')}">${ICONS.ok}</button></div>`
       :`<div class="t-row"><div class="t">${title}</div><button type="button" class="nm-btn" data-act="rename" title="${t('renameTip')}" aria-label="${t('renameTip')}">${ICONS.pen}</button></div>`;
-    const sub=L.stops.length<2?t('building'):off?t('offSub',{n:`<b>${L.stops.length}</b>`,km:`<b>${km}</b>`}):t('lineSub',{n:`<b>${L.stops.length}</b>`,km:`<b>${km}</b>`})+(rd!=null?t('lineRide',{r:`<b>${rd}</b>`}):'');
+    const sub=L.stops.length<2?t('building'):off?t('offSub',{n:`<b>${nst}</b>`,km:`<b>${km}</b>`}):t('lineSub',{n:`<b>${nst}</b>`,km:`<b>${km}</b>`})+(rd!=null?t(kids?'lineRideBr':'lineRide',{r:`<b>${rd}</b>`}):'');
     const lv=L.svc||0, xr=lv&&sim&&sim.expRide&&sim.expRide[L.id]?t('expRide',{r:`<b>${fmtN(sim.expRide[L.id])}</b>`}):'';
-    const TR=off?{thru:[],pairs:[]}:throughRunning(), mates=[...new Set(TR.thru.filter(o=>o.a===L.id||o.b===L.id).map(o=>o.a===L.id?o.b:o.a))], sh=[...new Set(TR.pairs.filter(o=>o[0]===L.id||o[1]===L.id).map(o=>o[0]===L.id?o[1]:o[0]))].filter(id=>!mates.includes(id));
+    const TR=off?{thru:[],pairs:[]}:throughRunning(), kin=id=>{ const M=lineById(id); return !!M&&lineKey(M)===lineKey(L); }, mates=[...new Set(TR.thru.filter(o=>o.a===L.id||o.b===L.id).map(o=>o.a===L.id?o.b:o.a))].filter(id=>!kin(id)), sh=[...new Set(TR.pairs.filter(o=>o[0]===L.id||o[1]===L.id).map(o=>o[0]===L.id?o[1]:o[0]))].filter(id=>!mates.includes(id)&&!kin(id));
     const tags=[...mates.map(id=>lineById(id)).filter(Boolean).map(M=>`<span class="thru-tag" style="--c:${lineColor(M)}">${t('thruTag',{l:lineName(M)})}</span>`),...sh.map(id=>lineById(id)).filter(Boolean).map(M=>`<span class="thru-tag shared" style="--c:${lineColor(M)}">${t('sharedTag',{l:lineName(M)})}</span>`)].join('');
     /* three rows: what kind of line it is, what its trains do, what it runs through to */
     const rp=isRapid(L), kv=off?'off':rp?'rapid':'metro', kn=k=>t(k==='metro'?'kindMetro':k==='rapid'?'kindRapid':'kindOff'), ko=kindOpen===L.id;
     /* the line's type: a button showing what it is now; pressed, it opens the three choices (metro, rapid, 停运) in a small window over the list (see linePop) */
-    const kindB=`<div class="kind-row"><span class="row-k">${t('kindL')}</span><button type="button" class="kind-btn k-${kv}" data-act="kindmenu" aria-expanded="${ko}" title="${t(off?'offTip':'kindTip')}">${kn(kv)}</button></div>`;
+    const kindB=`<div class="kind-row"><span class="row-k">${t('kindL')}</span><button type="button" class="kind-btn k-${kv}" data-act="kindmenu" aria-expanded="${ko}" title="${t(off?'offTip':br?'kindDBr':'kindTip')}">${br&&!off?t('brTag'):kn(kv)}</button></div>`;
     /* every kind of train the line runs: a line with fast trains still runs its all-stations trains (and one with
        express trains its semi-fast ones too), at other times; a rapid line's trains call at all of its few stations.
        The operator decides these; they are not set by hand. */
     const top_=rp||L.loop?0:lv, svcB=`<span class="svc-chips">${t('svcName').slice(0,top_+1).map((nmS,k)=>`<span class="svc-chip" data-lv="${k}">${nmS}</span>`).join('')}</span>`;
-    const svc=L.stops.length>=2&&off?kindB:L.stops.length>=2?`${kindB}<div class="svc-row"><span class="row-k">${t('trainsL')}</span>${svcB}${xr?`<span class="xr">${xr}</span>`:''}</div>${tags?`<div class="thru-row"><span class="row-k">${t('thruL')}</span><span class="thru-tags">${tags}</span></div>`:''}`:'';
+    const svc=L.stops.length>=2&&off?kindB:L.stops.length>=2?`${kindB}${br?'':`<div class="svc-row"><span class="row-k">${t('trainsL')}</span>${svcB}${xr?`<span class="xr">${xr}</span>`:''}</div>`}${tags?`<div class="thru-row"><span class="row-k">${t('thruL')}</span><span class="thru-tags">${tags}</span></div>`:''}`:'';
     const cur=lineColor(L);
-    return `<div class="line-item${L.id===activeLineId?' active':''}${off?' parked':''}" data-id="${L.id}" role="button" tabindex="0">
-      <button type="button" class="swatch sw-btn" data-act="color" style="background:${cur}" title="${t('colorTip')}" aria-label="${t('colorTip')}" aria-expanded="${colorOpen===L.id}"></button><span class="lnum">${L.num}</span>
+    return `<div class="line-item${L.id===activeLineId?' active':''}${off?' parked':''}${br?' br':''}" data-id="${L.id}" role="button" tabindex="0">
+      ${br?`<svg class="br-arm" viewBox="0 0 30 24" style="color:${cur}" aria-hidden="true"><path d="M4 0V6Q4 14 14 14H30"/></svg>`:`<button type="button" class="swatch sw-btn" data-act="color" style="background:${cur}" title="${t('colorTip')}" aria-label="${t('colorTip')}" aria-expanded="${colorOpen===L.id}"></button><span class="lnum">${L.num}</span>`}
       <div class="info">${tRow}<div class="s">${sub}</div>${svc}</div>
       <div class="acts">${off?'':`<button class="icon-btn" type="button" data-act="extend" aria-label="extend">${ICONS.extend}</button>`}<button class="icon-btn" type="button" data-act="del" aria-label="delete">${ICONS.del}</button></div>
     </div>`;
@@ -301,11 +319,12 @@ function renderLines(){
 function linePop(){ let el=$('#linePop'); if(!el){ el=document.createElement('div'); el.id='linePop'; el.className='line-pop'; el.hidden=true; document.body.appendChild(el); }
   const id=colorOpen||kindOpen, L=id&&lineById(id), item=L&&$('#lineList').querySelector(`.line-item[data-id="${id}"]`), btn=item&&item.querySelector(colorOpen?'[data-act="color"]':'[data-act="kindmenu"]');
   if(!btn){ colorOpen=kindOpen=null; el.hidden=true; el.dataset.k=''; return; }
-  const off=isParked(L), kv=off?'off':isRapid(L)?'rapid':'metro', cur=lineColor(L), kn=k=>t(k==='metro'?'kindMetro':k==='rapid'?'kindRapid':'kindOff'), key=id+'|'+(colorOpen?'c':'k')+'|'+kv+'|'+cur+'|'+(L.col||'')+'|'+LANG;
+  const off=isParked(L), br=!!L.br&&brRoot(L)!==L, kv=off?'off':br?'br':isRapid(L)?'rapid':'metro', cur=lineColor(L), hosts=colorOpen||off?[]:brHosts(L).slice(0,3), opts=br?['br',...(off?[]:['line']),'off']:['metro','rapid','off',...hosts.map(R=>'br:'+R.id)];
+  const kn=k=>k==='line'?t('brToLine'):k[0]==='b'?k==='br'?t('brTag'):t('brToBr',{l:lineName(lineById(k.slice(3)))}):t(k==='metro'?'kindMetro':k==='rapid'?'kindRapid':'kindOff'), kd=k=>k==='line'?t('kindDLine'):k==='br'?t('kindDBr'):k[0]==='b'?t('kindDJoin'):t('kindD')[k], key=id+'|'+(colorOpen?'c':'k')+'|'+kv+'|'+cur+'|'+(L.col||'')+'|'+LANG+'|'+opts.map(kn).join('/');
   const f=document.activeElement, keep=f&&el.contains(f)&&f.type==='color';
   if(el.dataset.k!==key&&!keep){ el.dataset.k=key; el.dataset.id=id;
     setHTML(el,colorOpen?`<div class="col-pop" role="group" aria-label="${t('colorTip')}">${LINE_COLORS.slice(0,18).map(c=>`<button type="button" class="col-chip" data-act="setcol" data-c="${c}" style="background:${c}" aria-pressed="${c===cur}" aria-label="${c}"></button>`).join('')}<label class="col-any" data-act="pickcol" title="${t('colorAny')}"><input type="color" data-act="pickcol" value="${/^#[0-9a-f]{6}$/i.test(cur)?cur:'#888888'}"><span>${t('colorAny')}</span></label>${L.col?`<button type="button" class="col-reset" data-act="setcol" data-c="">${t('colorReset')}</button>`:''}</div>`
-      :`<div class="kind-menu" role="menu">${['metro','rapid','off'].map(k=>`<button type="button" role="menuitemradio" class="kind-opt k-${k}" data-act="kindset" data-k="${k}" aria-checked="${k===kv}"><b>${kn(k)}</b><span>${t('kindD')[k]}</span></button>`).join('')}</div>`); }
+      :`<div class="kind-menu" role="menu">${opts.map(k=>`<button type="button" role="menuitemradio" class="kind-opt k-${k.split(':')[0]}" data-act="kindset" data-k="${k}" aria-checked="${k===kv}"><b>${kn(k)}</b><span>${kd(k)}</span></button>`).join('')}</div>`); }
   el.hidden=false; const r=btn.getBoundingClientRect(), w=el.offsetWidth, h=el.offsetHeight, pad=8;
   let x=colorOpen?r.left:r.left, y=r.bottom+4; if(y+h>innerHeight-pad) y=Math.max(pad,r.top-4-h); x=Math.max(pad,Math.min(x,innerWidth-w-pad));
   el.style.left=Math.round(x)+'px'; el.style.top=Math.round(y)+'px'; }
@@ -366,11 +385,11 @@ $('#fab').addEventListener('pointerdown',e=>{ e.preventDefault(); e.stopPropagat
 $('#langCycle').addEventListener('click',()=>setLang(({zh:'en',en:'ja',ja:'zh'})[LANG]));
 function updateBuildHint(){
   const el=$('#buildHint');
-  if(tool==='build'){ const L=lineById(activeLineId); setHTML(el,L?`<span class="swatch" style="background:${lineColor(L)}"></span><span class="lnum" style="font-size:18px;color:var(--ink)">${L.num}</span><span>${t(touchMode?'hintBuildLineT':'hintBuildLine')}</span>`:`<span>${t(touchMode?'hintBuildT':'hintBuild')}</span>`); el.hidden=false; }
+  if(tool==='build'){ const L=lineById(activeLineId), alt=L&&brAlt(L); setHTML(el,L?`<span class="swatch" style="background:${lineColor(L)}"></span><span class="lnum" style="font-size:18px;color:var(--ink)">${L.num}</span>${L.br?`<b class="br-tag">${t('brTag')}</b>`:''}<span>${tTouch(L.br?'hintBranch':brPick()==='line'?'hintBuildLine':L.loop?'hintLoop':'hintBrLine')}</span>${alt?`<button type="button" class="br-alt" data-k="${alt}">${alt==='line'?t('brToLine'):t('brToBr',{l:lineName(lineById(alt.slice(3)))})}</button>`:''}`:`<span>${t(touchMode?'hintBuildT':'hintBuild')}</span>`); el.hidden=false; }
   else if(tool==='erase'){ setHTML(el,t('hintErase')); el.hidden=false; }
   else if(lineById(activeLineId)){ const L=lineById(activeLineId); setHTML(el,`<span class="swatch" style="background:${lineColor(L)}"></span><span class="lnum" style="font-size:18px;color:var(--ink)">${L.num}</span><span>${t(touchMode?'hintPanT':'hintPan')}</span>`); el.hidden=false; }
   else el.hidden=true;
   cvs.classList.toggle('sel',!!activeLineId&&tool!=='erase'&&!watch.on);
 }
 function stationAt(wx,wy){ const r=Math.max(1.4,13/cam.s); let best=null,bd=r; for(const s of stations){ const d=dist(s.x,s.y,wx,wy); if(d<bd){bd=d;best=s;} } return best; }
-const isEnd=(L,id)=>!L.loop&&L.stops.length>=1&&(L.stops[L.stops.length-1]===id||L.stops[0]===id);
+const isEnd=(L,id)=>lineEnds(L).includes(id);      // where a line can be carried on (a branch: only at its far end)

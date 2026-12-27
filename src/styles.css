@@ -234,7 +234,7 @@ a.btn{text-decoration:none}
 .assist-card .none{color:var(--ink-3);padding:4px 2px 2px}
 #assistBtn[aria-pressed="true"] svg{color:#e0a100;fill:rgba(255,200,40,.35)}
 @media (max-width:760px){ .assist-card{left:8px;right:8px;width:auto;bottom:calc(66px + env(safe-area-inset-bottom,0px))} .assist-card .ft span{display:none} }
-.impact{position:absolute;left:50%;transform:translateX(-50%);top:calc(60px + env(safe-area-inset-top,0px));z-index:6;background:var(--board);background-image:radial-gradient(rgba(255,255,255,.045) 1px,transparent 1.2px);background-size:4px 4px;color:#c9ccd6;border-radius:6px;box-shadow:var(--shadow);padding:10px 16px;display:flex;gap:18px;align-items:baseline;white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden}
+.impact{position:absolute;left:50%;transform:translateX(-50%);top:calc(max(60px,14px + var(--hinth,0px)) + env(safe-area-inset-top,0px));z-index:6;background:var(--board);background-image:radial-gradient(rgba(255,255,255,.045) 1px,transparent 1.2px);background-size:4px 4px;color:#c9ccd6;border-radius:6px;box-shadow:var(--shadow);padding:10px 16px;display:flex;gap:18px;align-items:baseline;white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden}
 .impact .ttl{font-size:12px;color:#8d93a3}
 .impact .it{display:flex;flex-direction:column;gap:1px}
 .impact .it span{font-size:11.5px;color:#8d93a3}
@@ -261,9 +261,12 @@ a.btn{text-decoration:none}
 .tip .f .sv{display:flex;align-items:baseline;gap:6px;justify-content:flex-start;text-align:left;line-height:1.5}
 .tip .f .sv .lnum{font-family:var(--font-num);font-weight:600;color:var(--ink);min-width:20px;text-align:right}
 .toast{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(78px + env(safe-area-inset-bottom,0px));padding:8px 14px;font-size:13px;z-index:6;white-space:nowrap;max-width:calc(100% - 32px);overflow:hidden;text-overflow:ellipsis;background:var(--ink);color:var(--paper);border-radius:6px;box-shadow:var(--shadow)}
-.build-hint{position:absolute;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top,0px));padding:7px 14px;font-size:13px;color:var(--ink-2);display:flex;gap:10px;align-items:center;z-index:4;background:var(--paper);border-radius:6px;box-shadow:var(--shadow);white-space:nowrap}
+.build-hint{position:absolute;left:50%;transform:translateX(-50%);top:calc(14px + env(safe-area-inset-top,0px));padding:7px 14px;font-size:13px;color:var(--ink-2);display:flex;gap:10px;align-items:center;z-index:4;background:var(--paper);border-radius:6px;box-shadow:var(--shadow);box-sizing:border-box;flex-wrap:wrap;row-gap:7px;width:max-content;max-width:max(min(100% - 32px,430px),100% - 690px)}      /* (between the city's card and the panel; the switch goes to a row of its own when the words would be squeezed) */
+@media (min-width:761px) and (max-width:1180px){ body:not(.phone) .build-hint{left:calc(50% - 38px)} }
 .build-hint b{color:var(--ink)}
 .build-hint .swatch{width:26px;height:12px}
+.build-hint .swatch,.build-hint .lnum,.build-hint .br-tag{flex:none;white-space:nowrap}
+.build-hint>span:not(.swatch):not(.lnum){flex:1 1 13em;min-width:0}
 .help{position:absolute;left:16px;top:calc(250px + env(safe-area-inset-top,0px));width:268px;overflow:auto;padding:14px 16px 14px;z-index:9;/* over everything on the map (the assistant's card, notices), under the dialogs one opens */max-width:calc(100% - 32px);background:var(--paper);border-radius:4px;box-shadow:var(--shadow)}
 .help h3{margin:0 0 6px;font-size:16px;font-weight:700}
 .help ol{margin:0 0 12px;padding-left:18px;line-height:1.75;font-size:13px;color:var(--ink-2)}
@@ -333,7 +336,7 @@ a.btn{text-decoration:none}
   .langs,.clock+.sep{display:none}
   .lang-cycle{display:inline-flex}
   .fab{bottom:calc(160px + env(safe-area-inset-bottom,0px))}
-  .impact{top:calc(var(--signb,112px) + 8px);gap:12px;padding:8px 12px}
+  .impact{top:calc(var(--signb,112px) + 8px + var(--hinth,0px));gap:12px;padding:8px 12px}
   .ach-pop{top:calc(var(--signb,112px) + 66px)}
   .toast{bottom:calc(168px + env(safe-area-inset-bottom,0px));max-width:calc(100% - 32px);white-space:normal;text-align:center}
   body.watching .toast{bottom:auto;top:calc(16px + env(safe-area-inset-top,0px))}
@@ -616,7 +619,7 @@ body.phone .panel:not(.collapsed) .board-row.main{padding-top:10px}
 body.phone .panel:not(.collapsed) .board-row.main .led{line-height:1.1}
 body.phone:has(.panel:not(.collapsed)) .build-hint{display:none!important}
 body.phone.land .ach-pop{top:calc(70px + env(safe-area-inset-top,0px))}
-body.phone.land .build-hint{bottom:calc(var(--tb,58px) + 4px)!important;max-width:calc(100% - 360px)!important}
+body.phone.land .build-hint{bottom:calc(var(--tb,58px) + 4px)!important;max-width:calc(100% - 274px)!important}
 body.phone .panel.collapsed .panel-toggle svg{transform:none!important}
 body.phone.land .impact{top:calc(8px + env(safe-area-inset-top,0px))}
 body.phone.land .ach-pop{top:calc(68px + env(safe-area-inset-top,0px))}
@@ -754,8 +757,16 @@ body.phone:not(.land) .assist-card{max-height:min(36vh,calc(100dvh - var(--tb,72
 
 /* the export's choice of style, at the right of its heading */
 .export-card .rep-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.ex-ctl{flex:none;display:flex;flex-direction:row-reverse;align-items:center;gap:6px 14px}
 .ex-style{flex:none}
+.ex-nm{display:inline-flex;align-items:center;gap:7px;min-height:32px;padding:4px 2px;border:0;background:transparent;color:var(--ink-2);font:600 12px/1.2 inherit;font-family:inherit;white-space:nowrap;cursor:pointer}
+.ex-nm::before{content:"";flex:none;width:26px;height:16px;border-radius:8px;background:radial-gradient(circle at 8px 50%,#fff 5.5px,transparent 6px) var(--ink-3,#9aa1b3);transition:background-position .16s,background-color .16s}
+.ex-nm[aria-checked="true"]{color:var(--ink)}
+.ex-nm[aria-checked="true"]::before{background-color:var(--accent);background-position:10px 0;background-repeat:no-repeat}
+@media (max-width:900px){.ex-ctl{flex-direction:column;align-items:flex-end}}
+@media (max-width:560px){.export-card .rep-head{flex-direction:column;gap:10px}.ex-ctl{align-self:stretch;flex-flow:row wrap;align-items:center;justify-content:space-between}}      /* on a phone held upright the title has the whole width, the switches a row below it */
 .ex-style button{font:600 12px/1 inherit;font-family:inherit;padding:6px 12px}
+.export-card .row{align-items:center}
 
 /* ---------- text that does not fit scrolls to its end and back (ui/32-marquee.js) instead of ending in "…" ---------- */
 .mq{text-overflow:clip!important}
@@ -794,3 +805,21 @@ body.phone .panel.closing{animation:panelShrink .17s ease-in forwards}
 body:not(.phone) .panel.closing .board-row:not(.main),body:not(.phone) .panel.closing .board-note,body:not(.phone) .panel.closing .panel-scroll,body:not(.phone) .panel.closing .panel-foot{animation:fadeOut .17s ease-in forwards}
 .panel-toggle svg{transition:transform .22s ease}
 @media (prefers-reduced-motion:reduce){.modal,.modal>*,.more-wrap,.more-sheet,.panel,.panel *,.mq-in{animation:none!important}}
+/* branches: listed under their line, on a side track of its colour; the switch in the hint bar */
+.line-item.br{grid-template-columns:30px 1fr auto;padding-top:6px;padding-left:15px}
+.line-item+.line-item.br{border-top-color:transparent}
+.line-item.br .t{font-size:12.5px}
+.br-arm{align-self:start;width:30px;height:24px;margin-top:-7px;fill:none;stroke:currentColor;stroke-width:5;stroke-linecap:round}
+.line-item.br.parked .br-arm{opacity:.45;stroke-dasharray:4 7}
+.br-tag{padding:2px 7px;border-radius:999px;background:var(--paper-2);font-size:11.5px;font-weight:600}
+.br-alt{flex:none;white-space:nowrap;margin-left:auto;font:600 12px/1.2 inherit;font-family:inherit;color:var(--accent);background:transparent;border:1px solid currentColor;border-radius:999px;padding:4px 11px;cursor:pointer}
+.br-alt:hover{background:var(--paper-2)}
+@media (pointer:coarse){ .br-alt{padding:8px 13px;margin:-3px 0 -3px auto} }
+/* on a phone messages keep clear of the hint bar (--hinth: the room it takes up, see ui/38-branches) */
+body.phone:not(.land):not(.watching) .toast{bottom:max(calc(168px + env(safe-area-inset-bottom,0px)),calc(var(--tb,72px) + 52px + var(--hinth,0px)))}
+@media (max-width:700px){ body.phone.land .build-hint:has(.br-alt)>span:not(.swatch):not(.lnum){display:none} }      /* (next to nothing is left for words there: the switch is what matters) */
+body.phone.land:not(.watching) .toast{bottom:max(calc(108px + env(safe-area-inset-bottom,0px)),calc(var(--tb,58px) + 4px + var(--hinth,0px)))}
+/* what these cards say is read, not copied: a drag that starts on one must not mark the text of the page */
+.impact,.ach-pop,.toast,.build-hint{user-select:none;-webkit-user-select:none}
+/* (four longer words in a narrower panel: in English they made it scroll sideways) */
+@media (max-width:1180px){ #heatSeg button{padding-inline:8px} }

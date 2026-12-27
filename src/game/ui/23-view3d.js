@@ -7,7 +7,7 @@
 // three.js is built into the page itself (no download when the 3D view is first opened, and it works offline)
 const w3d={ready:false,loading:false,T:null,active:false,sig:'',bc:null,labels:[],objs:[],local:[],gnd:[],trash:[],lj:null,gj:null};
 const TRK=0.08, BZ3=1.2, DECK=0.03, UGY=-0.075, TUN_W=0.036, TUN_H=0.046;   // deck ~12 m up, half-width ~4.5 m; tunnels ~11 m down
-const W3D_CAR=0.12, W3D_GAP=0.006, W3D_CARS=5, W3D_TO=0.0125;      // W3D_TO: each line is double track, one track this far either side of its centre
+const W3D_CAR=0.12, W3D_GAP=0.006, W3D_CARS=5, W3D_DOORS=[-0.39,-0.13,0.13,0.39], W3D_TO=0.0125;      // W3D_TO: each line is double track, one track this far either side of its centre
 /* The veil: while the 3D city is being built (on opening it, and when the view moves to someone else far away) a soft
    card covers it, so nothing is seen half made and no frame seems to hang. It is painted before the heavy work starts
    (w3d.hold frames are skipped) and fades once everything near the viewer is in place. */
@@ -85,6 +85,8 @@ function* w3dMergeG(parts,eps){ w3dApart(parts,eps||2.5e-4); const T=w3d.T, sl=w
 function w3dMerge(parts,eps){ const it=w3dMergeG(parts,eps); let r; while(!(r=it.next()).done); return r.value; }
 // (every box is the one unit box, stretched by its matrix, so a matrix put on it must be multiplied by the one it has, never replace it: thousands go into a station or a landmark, and making a geometry for each was most of the time it took to open the view)
 const w3dBox=(w,h,d,x,y,z,c)=>{ const T=w3d.T; if(!(w>0&&h>0&&d>0)) return {g:new T.BoxGeometry(w,h,d),m:new T.Matrix4().makeTranslation(x,y,z),c};      /* (a flat or inside-out one cannot be had by stretching) */ const m=new T.Matrix4().makeTranslation(x,y,z), e=m.elements; e[0]=w; e[5]=h; e[10]=d; return {g:w3d.box1||(w3d.box1=new T.BoxGeometry(1,1,1)),m,c}; };
+// the same, but only its two faces along z: something thin on both sides of a car
+const w3dPlate=(w,h,d,x,y,z,c)=>{ const T=w3d.T, m=new T.Matrix4().makeTranslation(x,y,z), e=m.elements; e[0]=w; e[5]=h; e[10]=d; let g=w3d.plate; if(!g){ g=w3d.plate=new T.BufferGeometry(); const P=[], N=[]; for(const s of [1,-1]) for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){ P.push(a*s/2,b/2,s/2); N.push(0,0,s); } g.setAttribute('position',new T.Float32BufferAttribute(P,3)); g.setAttribute('normal',new T.Float32BufferAttribute(N,3)); } return {g,m,c}; };
 // a ribbon (or a low wall) following a polyline: half-width hw, top at y, thickness th
 function w3dRibbon(pts,hw,y0,th,laid){ const T=w3d.T, n=pts.length, pos=[], idx=[];
   for(let i=0;i<n;i++){ const a=pts[Math.max(0,i-1)], b=pts[Math.min(n-1,i+1)]; let dx=b[0]-a[0], dy=b[1]-a[1]; const l=Math.hypot(dx,dy)||1; dx/=l; dy/=l; const nx=-dy*hw, ny=dx*hw, x=pts[i][0], z=pts[i][1], y=y0+(pts[i][2]!=null?pts[i][2]-TRK:0);   /* a third coordinate is the track's own height there */
@@ -269,12 +271,15 @@ function w3dCarMat(){ const T=w3d.T, m=new T.MeshStandardMaterial({vertexColors:
     sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight; varying vec2 vLit;').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
     totalEmissiveRadiance+=(vec3(1.0,0.95,0.8)*vLit.x*5.0+vec3(1.0,0.05,0.03)*vLit.y*1.6)*smoothstep(0.35,0.9,uNight);`); };
   m.customProgramCacheKey=()=>'car1'; return m; }
-function w3dVehMat(opt){ const T=w3d.T, m=new T.MeshStandardMaterial({vertexColors:true,...opt}); m.userData.keep=true;
+// (doors: of a metro train; its leaves carry in aLeaf how far they slide, what is seen behind them a 1 or more, and each car in the first number of its instance colour how far they are open and on which side)
+function w3dVehMat(opt,doors){ const T=w3d.T, m=new T.MeshStandardMaterial({vertexColors:true,...opt}); m.userData.keep=true;
   m.onBeforeCompile=sh=>{ sh.uniforms.uNight=W3D_NIGHT; sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
     #ifdef USE_COLOR
     { vec3 c=vColor.rgb; float win=step(c.r+0.012,c.b)*step(dot(c,vec3(0.33)),0.09), lamp=step(0.85,c.r)*step(0.8,c.g)*step(c.b,0.75); totalEmissiveRadiance+=(vec3(1.0,0.86,0.6)*win*2.8+vec3(1.0,0.95,0.8)*lamp*5.0)*smoothstep(0.35,0.9,uNight); }
-    #endif`); };
-  m.customProgramCacheKey=()=>'veh1'; return m; }
+    #endif`);
+    if(doors){ sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float aLeaf;\nvarying float vIn;').replace('#include <color_vertex>','vColor=color; vIn=step(1.0,aLeaf);').replace('#include <begin_vertex>','#include <begin_vertex>\n\ttransformed.x+=aLeaf*(1.0-vIn)*clamp(instanceColor.x*sign(position.z),0.0,1.0);');
+      sh.fragmentShader=sh.fragmentShader.replace('uniform float uNight;','uniform float uNight;\nvarying float vIn;').replace('*win*2.8','*win*2.8*(1.0-vIn)').replace('*smoothstep(0.35,0.9,uNight); }','*smoothstep(0.35,0.9,uNight); totalEmissiveRadiance+=c*vIn*(0.34+0.4*uNight); }'); } };
+  m.customProgramCacheKey=()=>'veh1'+(doors?'d':''); return m; }
 function w3dFacadeMat(map,opt){ const T=w3d.T, m=new T.MeshStandardMaterial({map,normalMap:w3dNormalOf(map,2.2),normalScale:new T.Vector2(1.15,1.15),...opt});
   m.onBeforeCompile=sh=>{ sh.uniforms.uFar=W3D_FAR; sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 aRep;\nvarying float vFootY;\nvarying float vRoof;\nuniform float uFar;').replace('#include <begin_vertex>','#include <begin_vertex>\n\t#ifdef USE_INSTANCING\n\ttransformed.y*=max(0.001,1.0-smoothstep(uFar-17.0,uFar-10.0,distance((modelMatrix*instanceMatrix[3]).xz,cameraPosition.xz)));      // the skyline is built anew every few cells: what is new on the horizon rises out of it, never appears\n\tvFootY=(instanceMatrix*vec4(position,1.0)).y; vRoof=step(0.5,normal.y);\n\t#else\n\tvFootY=1.0; vRoof=0.0;\n\t#endif').replace('#include <uv_vertex>',`#include <uv_vertex>
     vec2 rep = abs(normal.x)>0.5 ? aRep.zy : (abs(normal.y)>0.5 ? vec2(0.0) : aRep.xy);
@@ -531,18 +536,27 @@ function w3dPrep(own){ const T=w3d.T, S=w3d.S, cam=w3d.cam3, A=w3d.prep||(w3d.pr
   if(!w3d.reveal) for(const k of (w3d.local||[])) for(const o of (k.children.length?k.children:[k])){ const f=o.userData.far; if(!f) continue; const b=o.boundingSphere||(o.computeBoundingSphere(),o.boundingSphere); o.visible=Math.hypot(b.center.x-cam.position.x,b.center.z-cam.position.z)-b.radius<f; }
   w3dTreesTick(pl);
   const cp=cam.position, below=w3d.down, fog=S.fog?S.fog.far:1e9;
+  // (a line with branches: also those of its trains, and of theirs, that run on the same track)
+  let kin=null; if(own&&own.L._p3){ const R0=brRoot(own.L.own||own.L); if(lines.some(l=>l.br===R0.id)){ const Q=own.L._p3, a=polyAt(Q.pts,Q.cum,own.u), h=polyHead(Q.pts,Q.cum,own.u,0.1); kin=R0; own.x=a[0]; own.z=a[1]; own.y=w3dHAt(Q,own.u); own.hx=h[0]*own.sg; own.hy=h[1]*own.sg; } }
+  const open=own&&own.o>0?[[...pdMid(own.L._p3,own.u,own.sg),own.o]]:[];
   for(const tr of (w3d.trains||[])){ if(!tr.L._p3) continue; let n=0, nf=0; const rel=w3dRel(tr.m); w3dRel(tr.f); for(let k=0;k<tr.n;k++){ const p=w3dTrainPos(tr,k);
       const y=w3dHAt(tr.L._p3,p.u), dd=dist(p.x,p.y,cp.x,cp.z), out=dd>(below?14:fog+0.5)||(y<-0.06&&!below&&dd>6)||!want(p.x,y+0.015,p.y,0.42);
       /* the timetable's own train where the watched one is: left out while it is near, but never taken away or put back while it is being looked at (unless the two would run into each other) */
-      if(own&&tr.L===own.L){ const du=p.dir===own.sg?Math.abs(p.u-own.u):9, H=tr.hid&&tr.hidOf===own.key?tr.hid:(tr.hidOf=own.key,tr.hid=[]); if(H[k]===undefined) H[k]=du<1.6; else if(H[k]){ if(du>1.6&&out) H[k]=false; } else if(du<1.6&&(out||du<0.5)) H[k]=true; if(H[k]) continue; }
-      if(out) continue; if(dd>3.6) w3dSetCars(tr.f,nf++*W3D_CARS,tr.L,p.u,p.dir); else w3dSetCars(tr.m,n++*W3D_CARS,tr.L,p.u,p.dir); } tr.m.count=n*W3D_CARS; tr.f.count=nf*W3D_CARS; tr.m.visible=n>0; tr.f.visible=nf>0; if(n) tr.m.instanceMatrix.needsUpdate=true; if(nf) tr.f.instanceMatrix.needsUpdate=true; }
+      if(own&&(tr.L===own.L||kin&&lineKey(tr.L.own||tr.L)===kin.id)){ const lp=tr.L.loop?tr.L._p3.cum[tr.L._p3.cum.length-1]:1e9, d0=Math.abs(p.u-own.u), du=tr.L===own.L?p.dir===own.sg?Math.min(d0,lp-d0):9:(p.hx*own.hx+p.hy*own.hy>0.3&&Math.abs(y-own.y)<0.05?dist(p.x,p.y,own.x,own.z):9), H=tr.hid&&tr.hidOf===own.key?tr.hid:(tr.hidOf=own.key,tr.hid=[]); if(H[k]===undefined) H[k]=du<1.6; else if(H[k]){ if(du>1.6&&out) H[k]=false; } else if(du<1.6&&(out||du<0.66)) H[k]=true;      /* (0.66: as long as a train) */ if(H[k]) continue; }
+      if(out) continue; if(dd>3.6) w3dSetCars(tr.f,nf++*W3D_CARS,tr.L,p.u,p.dir); else { pdCars(tr.m,n*W3D_CARS,p.o*p.dir*DRIVE); w3dSetCars(tr.m,n++*W3D_CARS,tr.L,p.u,p.dir); if(p.o>0) open.push([...pdMid(tr.L._p3,p.u,p.dir),p.o]); } } tr.m.count=n*W3D_CARS; tr.f.count=nf*W3D_CARS; tr.m.visible=n>0; tr.f.visible=nf>0; if(n) tr.m.instanceMatrix.needsUpdate=true; if(nf) tr.f.instanceMatrix.needsUpdate=true; }
+  pdTick(open);
   const C=w3d.cars; if(C&&C.at){ const a=C.at, m=C.m, im=m.instanceMatrix.array, ic=m.instanceColor.array, rel=w3dRel(m); let n=0;
     for(let i=0;i<C.cars.length;i++){ const o=i*16; if(!a[o+15]||!want(a[o+12],a[o+13],a[o+14],0.03)) continue; for(let k=0;k<16;k++) im[n*16+k]=a[o+k]; im[n*16+12]-=rel[0]; im[n*16+14]-=rel[1]; for(let k=0;k<3;k++) ic[n*3+k]=C.col[i*3+k]; n++; }
     m.count=n; m.visible=n>0; if(n){ m.instanceMatrix.needsUpdate=true; m.instanceColor.needsUpdate=true; } } }
 /* A material that is drawn both into the picture and into the underground's own texture would be set up again at every
    change from one to the other (the two differ in how colours are written), each time a frame. So the second has a twin. */
 function w3dTwin(m){ if(m._twin) return m._twin; const c=m.clone(); c.onBeforeCompile=m.onBeforeCompile; c.customProgramCacheKey=m.customProgramCacheKey; m.addEventListener('dispose',()=>{ c.dispose(); m._twin=null; }); return m._twin=c; }
-function w3dRender(){ w3d.R.setRenderTarget(null); w3dRenderScene(); }
+function w3dRender(){ w3d.R.setRenderTarget(null); w3dPane(); w3dRenderScene(); w3d.R.setScissorTest(false); }
+/* At the window and in the cab two fifths of the picture lie behind the wall, the seats and the desk. What shows is a
+   rectangle, and only that is coloured in (the frames on top of the rest can not be seen through). */
+function w3dPane(){ const cab=!$('#cabFr').hidden; if(!cab&&$('#seatFr').hidden) return; const bw=w3d.bw, bh=w3d.bh, k=(cab?'c':'s')+bw+'|'+bh; let p=w3d.pane;
+  if(!p||p.k!==k){ const e=$('#seatFr .sf-w'), q=cab?[bw*0.04,bh*0.0667,bw*0.92,bh*0.6767]:[e.offsetLeft,e.offsetTop,e.offsetWidth,e.offsetHeight]; p=w3d.pane={k,x:Math.floor(q[0])-2,y:Math.floor(bh-q[1]-q[3])-2,w:Math.ceil(q[2])+5,h:Math.ceil(q[3])+5}; }
+  if(p.w>9&&p.h>9){ w3d.R.setScissor(p.x,p.y,p.w,p.h); w3d.R.setScissorTest(true); } }
 function w3dRenderScene(){ const T=w3d.T, R=w3d.R, cam=w3d.cam3, k=w3d.seeW||0; w3dDeep(w3d.down?'in':''); cam.layers.set(w3d.inside?3:0); R.render(w3d.S,cam); cam.layers.set(0); if(k<=0.001||!w3d.seeAt) return; w3dDeep('see');
   const bw=R.domElement.width, bh=R.domElement.height;
   if(!w3d.urt||w3d.urt.width!==bw||w3d.urt.height!==bh){ if(w3d.urt) w3d.urt.dispose(); w3d.urt=new T.WebGLRenderTarget(bw,bh,{type:T.HalfFloatType,samples:W3D_Q.samples,depthBuffer:true}); }
@@ -623,49 +637,56 @@ function w3dBuild(){
       const p0=st3Bend(L.paths[i],a,b), pp=off?offsetPts(p0,off):p0; for(let j=P.length?1:0;j<pp.length;j++) P.push(pp[j]); }
     P=densify(P,0.4); const cum=[0]; for(let i=1;i<P.length;i++) cum.push(cum[i-1]+dist(P[i-1][0],P[i-1][1],P[i][0],P[i][1]));
     // the track's height all along: on the viaduct, down the ramp, in the tunnel
-    const lv=lineLevels(L), len=cum[cum.length-1]||1, Y=cum.map(u=>TRK+(UGY-TRK)*levelDep(lv,u/len*lv.len)); L._p3={pts:P,cum,Y}; }
+    const lv=lineLevels(L), len=cum[cum.length-1]||1, Y=cum.map(u=>TRK+(UGY-TRK)*levelDep(lv,u/len*lv.len)); L._p3={pts:P,cum,Y,loop:!!L.loop}; }
+  for(const S of trainLines()) if(S.own&&S.own._p3) S.own._p3.jn=S;      /* a branch some of its line's trains run onto: at the junction it uses the line's platforms and track (22-junctions3d) */
   // viaducts: concrete deck and parapets, a band in the line colour, rails, piers, masts and overhead wires;
   // tunnels: a lit concrete tube; where the two meet, a portal
   const concrete=new T.MeshStandardMaterial({color:dark?0x77767a:0xc4c1ba,roughness:0.85}), tkM=w3dTkMats();
-  const hillM=new T.MeshStandardMaterial({color:0xb5b1a8,roughness:0.9,side:T.DoubleSide}), piers=[], masts=[], wire=[], cuts=[], tubes=[], portals=[], heads=[], via=[], slab=[], stops=[], trainM=w3d.trainM||(w3d.trainM=w3dVehMat({roughness:0.32,metalness:0.35})); w3d.deep=[]; w3d.sides=[]; w3d.openings=[]; w3d.nearAt=null; w3d.pierPts=[]; w3d.trains=[]; w3d.portals=portals;
+  const hillM=new T.MeshStandardMaterial({color:0xb5b1a8,roughness:0.9,side:T.DoubleSide}), piers=[], masts=[], wire=[], cuts=[], tubes=[], portals=[], heads=[], via=[], slab=[], stops=[], trainM=w3d.trainM||(w3d.trainM=w3dVehMat({roughness:0.32,metalness:0.35},true)); w3d.deep=[]; w3d.sides=[]; w3d.openings=[]; w3d.nearAt=null; w3d.pierPts=[]; w3d.trains=[]; w3d.portals=portals;
   const o3=(pc,off)=>offsetPts(pc,off).map((q,i)=>[q[0],q[1],pc[i][2]]);
   for(const L of lines) if(L.stops.length>=2) w3dStopsOn(L);
-  w3dStationPlan(); for(const L of lines) if(L.stops.length>=2) w3dStopsOn(L); w3dLevelPlan();
-  for(const L of lines){ if(L.stops.length<2) continue; const P=L._p3; w3dEase(P); const len=P.cum[P.cum.length-1], lc=new T.Color(lineColor(L));
+  w3dStationPlan(); for(const L of lines) if(L.stops.length>=2) w3dStopsOn(L); jnLay(); w3dLevelPlan(); for(const L of lines) if(L.stops.length>=2) w3dEase(L._p3); jnY();
+  for(const L of lines){ if(L.stops.length<2) continue; const P=L._p3, J=P.j, from=J?J.ud:-9, len=P.cum[P.cum.length-1], lc=new T.Color(lineColor(L));
     // inside a mountain: wherever the ground is really raised, and stands as high as the track, the line is in a tunnel bored through it (level ground is not a hill: there the line goes down through an open cutting)
     const Hl=P.hill=P.pts.map((q,i)=>{ const h=w3dHt(q[0],q[1]); return h>0.03&&h>P.Y[i]-0.02; }); { const n=Hl.length; for(let i=0;i<n;i++) if(Hl[i]) for(const u of P.sU) if(Math.abs(P.cum[i]-u)<W3D_PLAT/2+0.1) Hl[i]=false; }
-    const above=w3dSpans(P,(y,i)=>y>0.003&&!Hl[i]), cutS=w3dSpans(P,(y,i)=>y<=0.006&&y>-0.05&&!Hl[i]), below=w3dSpans(P,(y,i)=>y<-0.05||Hl[i]), hillS=w3dSpans(P,(y,i)=>Hl[i]&&y>=-0.05);
-    for(const [a,b] of hillS){ const sg=w3dTube(w3dPart(P,a,b),TUN_W+0.005,TUN_H+0.006,[2,4,6]); sg.computeVertexNormals(); const sh=w3dAdd(new T.Mesh(sg,hillM)); sh.castShadow=true; sh.receiveShadow=true; }
-    for(const [a,b] of hillS) for(const [u,sg] of [[a,-1],[b,1]]){ if(u<0.2||u>len-0.2) continue; const q=polyAt(P.pts,P.cum,u), h=polyHead(P.pts,P.cum,u,0.3); portals.push([q[0],q[1],Math.atan2(h[1],h[0]),w3dHAt(P,u),TUN_W,TUN_H]); }
+    const spans=J?ok=>w3dMinus(w3dSpans(P,ok),[[-9,from]]):ok=>w3dSpans(P,ok);      /* (of a branch, only what is not its line's) */
+    const above=spans((y,i)=>y>0.003&&!Hl[i]), cutS=spans((y,i)=>y<=0.006&&y>-0.05&&!Hl[i]), below=spans((y,i)=>y<-0.05||Hl[i]), hillS=spans((y,i)=>Hl[i]&&y>=-0.05);
+    for(const [a,b,o] of jnSplit(hillS,P.jt)){ const sg=w3dTube(w3dPart(P,a,b),TUN_W+0.005,TUN_H+0.006,jnTube(o)); sg.computeVertexNormals(); const sh=w3dAdd(new T.Mesh(sg,hillM)); sh.castShadow=true; sh.receiveShadow=true; }
+    for(const [a,b] of hillS) for(const [u,sg] of [[a,-1],[b,1]]){ if(u<0.2||u>len-0.2||J&&u<J.ut) continue; const q=polyAt(P.pts,P.cum,u), h=polyHead(P.pts,P.cum,u,0.3); portals.push([q[0],q[1],Math.atan2(h[1],h[0]),w3dHAt(P,u),TUN_W,TUN_H]); }
     const  stCut=(under)=>P.sU.filter(u=>(w3dHAt(P,u)<0)===under).map(u=>[u-W3D_PLAT/2-0.03,u+W3D_PLAT/2+0.03]);
-    P.loop=!!L.loop; w3dStops(P,L,(x,z,a,y)=>{ const m=new T.Matrix4().makeRotationY(-a).setPosition(x,y,z); for(const q of tkStop()){ q.m=m.clone().multiply(q.m); q.un=y<-0.03; stops.push(q); } });
+    w3dStops(P,L,(x,z,a,y)=>{ const m=new T.Matrix4().makeRotationY(-a).setPosition(x,y,z); for(const q of tkStop()){ q.m=m.clone().multiply(q.m); q.un=y<-0.03; stops.push(q); } });
     // the viaduct, its parapets (they stop at the stations, where the platforms take their place), and the painted track: ballast in the open, a slab in the tunnels, better lit where there are platforms
-    w3dVia(P,above,w3dMinus(above,stCut(false)),lineColor(L),via);
-    for(const [a,b] of w3dSpans(P,(y,i)=>y>=-0.05&&!Hl[i])) via.push(w3dBed(P,a,b,'bed'));
-    for(const [a,b] of below){ for(const [p,q] of w3dMinus([[a,b]],stCut(true))) slab.push(w3dBed(P,p,q,'slab',0x8d8d92,-0.0002)); for(const [p,q] of stCut(true)) if(q>a&&p<b) slab.push(w3dBed(P,Math.max(a,p-0.02),Math.min(b,q+0.02),'slab',0xe4e2dc,-0.0001)); }
+    w3dVia(P,above,jnSplit(w3dMinus(above,stCut(false)),P.jv),lineColor(L),via);
+    for(const [a,b] of spans((y,i)=>y>=-0.05&&!Hl[i])) jnBed(P,a,b,'bed',undefined,0,via);
+    for(const [a,b] of below){ for(const [p,q] of w3dMinus([[a,b]],stCut(true))) jnBed(P,p,q,'slab',0x8d8d92,-0.0002,slab); for(const [p,q] of stCut(true)) if(q>a+0.05&&p<b) slab.push(w3dBed(P,Math.max(a,p-0.02),Math.min(b,q+0.02),'slab',0xe4e2dc,-0.0001)); }
     for(const [a,b] of [...cutS,...hillS]) for(let u=a;u<=b+0.3;u+=0.4){ const q=polyAt(P.pts,P.cum,Math.min(u,b)); w3d.openings.push([q[0],q[1]]); }
-    for(const [a,b] of w3dMinus(cutS,below)){ cuts.push(w3dPart(P,a,b)); w3dWalls(P,a,b,via); }
+    for(const [a,b,o] of jnSplit(w3dMinus(cutS,below),P.jt)){ cuts.push(w3dPart(P,a,b)); w3dWalls(P,a,b,via,o); }
     // over the mouth of the tunnel, a beam from its roof to just above the ground
     for(const [a,b] of below) for(const [u,s] of [[a,-1],[b,1]]){ if(u<0.05||u>len-0.05) continue; const y=w3dHAt(P,u), i=clamp(trainSeg(P.cum,u),0,P.pts.length-1); if(y<-0.053||Hl[i]) continue; const q=polyAt(P.pts,P.cum,u), h=polyHead(P.pts,P.cum,u,0.05), yb=y+TUN_H-0.002; heads.push([q[0]-h[0]*s*0.004,q[1]-h[1]*s*0.004,Math.atan2(h[1],h[0]),yb,Math.max(Math.max(0,w3dHt(q[0],q[1]))+0.011,yb+0.006)]); }
-    for(const [a,b] of w3dMinus(below,stCut(true))) tubes.push(w3dPart(P,a,b));
-    const pts=P.pts; let accM=0, accP=1; for(let i=1;i<pts.length;i++){ const d=dist(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]); accM+=d; accP+=d;
+    for(const [a,b,o] of jnSplit(w3dMinus(below,stCut(true)),P.jt)){ const pc=w3dPart(P,a,b); pc.o=o; if(J&&b<=J.ut+0.02){ pc.in=1; for(const q of pc) q[2]-=0.0004; } tubes.push(pc); }
+    const pts=P.pts; let accM=0, accP=1; for(let i=1;i<pts.length;i++){ const d=dist(pts[i-1][0],pts[i-1][1],pts[i][0],pts[i][1]); accM+=d; accP+=d; if(J&&P.cum[i]<J.us+0.04) continue;      /* there it stands on its line's piers */
       const a=Math.atan2(pts[i][1]-pts[i-1][1],pts[i][0]-pts[i-1][0]), y=P.Y[i]; if(Hl[i]||Hl[i-1]) continue;
       if(y>0.02&&accP>=0.3){ accP=0; // a pier never stands in a roadway: it is moved along the viaduct to the nearest clear spot, or that span simply runs longer
         const ca=Math.cos(a), sa=Math.sin(a), clear=(x,z)=>!w3dOnRoad(x,z,0.014)&&!w3dOnRoad(x-sa*0.012,z+ca*0.012,0.006)&&!w3dOnRoad(x+sa*0.012,z-ca*0.012,0.006)&&railDist(x,z)>0.06&&railDist(x-sa*0.012,z+ca*0.012)>0.05&&railDist(x+sa*0.012,z-ca*0.012)>0.05;      /* nor on the railway's tracks */ for(const o of [0,-0.08,0.08,-0.16,0.16,-0.24,0.24]){ const px=pts[i][0]+ca*o, pz=pts[i][1]+sa*o; if(clear(px,pz)){ piers.push([px,pz,a,y/TRK]); w3d.pierPts.push([px,pz,1]); break; } } }
-      if(y>0.004){ if(accM>=0.33&&!stations.some(s=>{ const [sx,sy]=st3(s); return Math.abs(sx-pts[i][0])<0.35&&Math.abs(sy-pts[i][1])<0.35&&dist(sx,sy,pts[i][0],pts[i][1])<0.35; })){ accM=0; masts.push([pts[i][0],pts[i][1],a,y-TRK]); } } }
+      if(y>0.004){ if(accM>=0.33&&!(P.jv&&P.jv.some(z=>P.cum[i]>z[0]-0.1&&P.cum[i]<z[1]+0.1))&&!stations.some(s=>{ const [sx,sy]=st3(s); return Math.abs(sx-pts[i][0])<0.35&&Math.abs(sy-pts[i][1])<0.35&&dist(sx,sy,pts[i][0],pts[i][1])<0.35; })){ accM=0; masts.push([pts[i][0],pts[i][1],a,y-TRK]); } } }
     // a contact wire and its catenary over each of the two tracks; under a station's roof the two draw close together and pass beneath it
     for(const [a,b] of above){ const U=[a,b]; for(const c of P.cum) if(c>a&&c<b) U.push(c); for(const u of P.sU) for(const e of [-0.6,-0.4,0.4,0.6]) if(u+e>a&&u+e<b) U.push(u+e); U.sort((p,q)=>p-q); let p0=null; for(const u of U){ const q=polyAt(P.pts,P.cum,u), h=polyHead(P.pts,P.cum,u,0.05), y=w3dHAt(P,u), nr=P.sU.some(v=>Math.abs(v-u)<0.45), p=[q[0],y,q[1],-h[1],h[0],nr?0.0342:0.036,nr?0.0353:0.0435]; if(y<=0.004){ p0=null; continue; } if(p0) for(const o of [W3D_TO,-W3D_TO]) for(const k of [5,6]) wire.push(p0[0]+p0[3]*o,p0[1]+p0[k],p0[2]+p0[4]*o,p[0]+p[3]*o,p[1]+p[k],p[2]+p[4]*o); p0=p; } }
-    // trains: five cars that each follow the track, silver bodies, a band in the line colour, dark window strip and car ends
+    }
+  // trains: five cars that each follow the track, silver bodies, a band in the line colour, dark window strip and car ends
+  jnTracks(); for(const L of trainLines()){ if(L.stops.length<2||!L._p3) continue; const mate=L.own&&w3d.trains.find(q=>q.L===L.root);      /* (the trains of a branch are the line's own) */
     const lcs=lineColor(L), parts=[], CAR=W3D_CAR;
     /* (each layer stands 0.0002 or so, 3 cm, proud of the one beneath: closer than that they flicker through one another) */
     parts.push(w3dBox(CAR,0.0196,0.019,0,0.0142,0,0xe7eaee),w3dBox(CAR*0.98,0.0032,0.0194,0,0.0075,0,lcs),w3dBox(CAR*0.9,0.0075,0.0194,0,0.0155,0,0x3a4856),w3dBox(CAR*0.9,0.0012,0.0198,0,0.0186,0,0x6f8394),w3dBox(CAR*0.96,0.002,0.016,0,0.0249,0,0xb9bec5),w3dBox(CAR*0.5,0.003,0.008,0,0.0263,0,0x9aa0a8));
-    for(const dx of [-0.39,-0.13,0.13,0.39]){ parts.push(w3dBox(0.0095,0.0153,0.0199,dx*CAR,0.0124,0,0xcfd4da),w3dBox(0.0035,0.0065,0.0203,dx*CAR-0.0024,0.0158,0,0x3a4856),w3dBox(0.0035,0.0065,0.0203,dx*CAR+0.0024,0.0158,0,0x3a4856)); }   /* four doors a side, each with two windows */
+    for(const dx of W3D_DOORS){ const X=dx*CAR, put=(p,l)=>{ p.leaf=l; parts.push(p); };      /* four doors a side: two leaves with a window each, and behind them what is seen of the inside when they stand open: the floor, the far wall with the windows of the door there, the lamps */
+      put(w3dPlate(0.0093,0.0070,0.02006,X,0.0084,0,0x7b7f84),2); put(w3dPlate(0.0093,0.0055,0.02006,X,0.01465,0,0xe6ddcb),2); put(w3dPlate(0.0093,0.0024,0.02006,X,0.0186,0,0xfffaf0),2); for(const s of [-1,1]) put(w3dPlate(0.0016,0.0030,0.02040,X+s*0.0011,0.0151,0,0x2b3743),2);
+      for(const s of [-1,1]){ put(w3dBox(0.00475,0.0153,0.02076,X+s*0.002375,0.0124,0,0xcfd4da),s*0.0044); put(w3dPlate(0.0033,0.0065,0.02110,X+s*0.0024,0.0158,0,0x3a4856),s*0.0044); } }
     parts.push(w3dBox(CAR*0.36,0.0022,0.0150,0,0.0033,0,0x34383e)); for(const e of [-1,1]) parts.push(w3dBox(0.0175,0.0022,0.0148,e*CAR*0.34,0.0031,0,0x25282d));      /* what hangs beneath the floor, and the bogies */
     for(const e of [-1,1]) parts.push(w3dBox(0.003,0.011,0.015,e*(CAR/2+0.0004),0.0148,0,0x1d2530),w3dBox(0.0034,0.0022,0.0154,e*(CAR/2+0.0004),0.0068,0,lcs),w3dBox(0.0012,0.0018,0.003,e*(CAR/2+0.0022),0.0052,0.0055,0xfff3c4),w3dBox(0.0012,0.0018,0.003,e*(CAR/2+0.0022),0.0052,-0.0055,0xfff3c4));
-    const tg=w3dMerge(parts,1.5e-4), tmat=trainM, g0=trainAt(L,0), tm=new T.InstancedMesh(tg,tmat,g0.n*W3D_CARS);
+    const leaves=(g,P)=>{ const a=new Float32Array(g.attributes.position.count); let o=0; for(const p of P){ const n=(p.g.index||p.g.attributes.position).count; if(p.leaf) a.fill(p.leaf,o,o+n); o+=n; } g.setAttribute('aLeaf',new T.BufferAttribute(a,1)); return g; }, farP=[w3dBox(CAR,0.0216,0.019,0,0.0134,0,0xdfe3e7),w3dBox(CAR*0.98,0.0032,0.0200,0,0.0075,0,lcs),w3dBox(CAR*0.9,0.0075,0.0200,0,0.0155,0,0x3a4856)], shut=m=>{ m.instanceColor=new T.InstancedBufferAttribute(new Float32Array(m.count*3),3); return m; };
+    const tg=mate?mate.geo:leaves(w3dMerge(parts,1.5e-4),parts), tmat=trainM, nT=L.own?L._p3.sv.n:trainAt(L,0).n, tm=shut(new T.InstancedMesh(tg,tmat,nT*W3D_CARS));
     // the same cars from further off: the body, its stripe and its windows (a tenth of the triangles)
-    const tf=new T.InstancedMesh(w3dMerge([w3dBox(CAR,0.0216,0.019,0,0.0134,0,0xdfe3e7),w3dBox(CAR*0.98,0.0032,0.0200,0,0.0075,0,lcs),w3dBox(CAR*0.9,0.0075,0.0200,0,0.0155,0,0x3a4856)]),tmat,g0.n*W3D_CARS); tf.frustumCulled=false; tf.layers.enable(1); tf.layers.enable(3); w3dAdd(tf);
-    tm.castShadow=true; tm.frustumCulled=false; tm.layers.enable(1); tm.layers.enable(3); w3dAdd(tm); w3d.trains.push({L,m:tm,f:tf,n:g0.n,geo:tg}); }
+    const tf=shut(new T.InstancedMesh(mate?mate.f.geometry:leaves(w3dMerge(farP),farP),tmat,nT*W3D_CARS)); tf.frustumCulled=false; tf.layers.enable(1); tf.layers.enable(3); w3dAdd(tf);
+    tm.castShadow=true; tm.frustumCulled=false; tm.layers.enable(1); tm.layers.enable(3); w3dAdd(tm); w3d.trains.push({L,m:tm,f:tf,n:nT,geo:tg}); }
   for(const q of portals) w3d.openings.push([q[0],q[1]]);
   // every line's viaduct and track as one mesh, cut up by area
   if(via.length){ const m=new T.Mesh(w3dJoin(via),tkM.via); m.castShadow=true; m.receiveShadow=true; w3dAddCut(m); }
@@ -688,7 +709,7 @@ function w3dBuild(){
       B(0.02,0.012,2*hw+0.03,0,hh+0.005,0,0xb5b1a8); for(const e of [-1,1]){ B(0.02,hh+0.012,0.012,0,(hh+0.012)/2-0.001,e*(hw+0.007),0xb5b1a8); B(0.012,hh*0.8,0.05,0,hh*0.4,e*(hw+0.036),0xa7a39a); } B(0.021,0.004,2*hw+0.036,0,hh+0.013,0,0x8f8b82); }
     const pm=w3dAdd(new T.Mesh(w3dMerge(pp),new T.MeshStandardMaterial({vertexColors:true,roughness:0.9}))); pm.castShadow=true; pm.receiveShadow=true; }
   w3d.shellM=[];      /* materials of tunnel and hall walls and roofs: drawn specially when the underground is looked into (w3dRender) */
-  if(tubes.length){ w3dTunnelTex(); const tm=w3dSee(w3dSmearU(new T.MeshBasicMaterial({map:w3d.tunTex,vertexColors:true,side:T.DoubleSide,fog:false}))); const tmS=w3dSmearU(tm.clone()); w3d.shellM.push(tmS); { const m=new T.Mesh(w3dJoin(tubes.map(pc=>w3dTube(pc,TUN_W,TUN_H,[0]))),tm), sh=new T.Mesh(w3dJoin(tubes.map(pc=>w3dTube(pc,TUN_W,TUN_H,[2,4,6]))),tmS); m.layers.enable(1); sh.layers.enable(2); w3dAddCut(m,true); w3dAddCut(sh,true); }
+  if(tubes.length){ w3dTunnelTex(); const tm=w3dSee(w3dSmearU(new T.MeshBasicMaterial({map:w3d.tunTex,vertexColors:true,side:T.DoubleSide,fog:false}))); const tmS=w3dSmearU(tm.clone()); w3d.shellM.push(tmS); { const m=new T.Mesh(w3dJoin(tubes.map(pc=>w3dTube(pc,TUN_W,TUN_H,[0]))),tm), sh=new T.Mesh(w3dJoin(tubes.map(pc=>w3dTube(pc,TUN_W,pc.in?TUN_H+0.0008:TUN_H,jnTube(pc.o)))),tmS); m.layers.enable(1); sh.layers.enable(2); w3dAddCut(m,true); w3dAddCut(sh,true); }
     // deep earth under everything, seen through the thinned ground round a train underground
     const B=G.bounds, ef=new T.Mesh(new T.PlaneGeometry(B[2]-B[0]+40,B[3]-B[1]+40),new T.MeshBasicMaterial({color:0x4d463d,fog:false})); ef.rotation.x=-Math.PI/2; ef.position.set((B[0]+B[2])/2,-0.33,(B[1]+B[3])/2);      /* below the deepest passages */ w3dAdd(ef); }
   // stations: platforms beside the outermost tracks, a canopy over all of them with the line colours on its edge,
@@ -696,23 +717,23 @@ function w3dBuild(){
   // Underground the same platforms stand in a lit hall, with an entrance pavilion on the street above.
   { const stB=w3dBoxes(), passQ=[], parts=[], uparts=[], hall=[], hallX=[], spots=[], plats=[], signs=[], hubOf=k=>(w3d.hubs||[]).some(q=>q.cx===k); w3d.plats=plats; for(const q of stops) (q.un?uparts:parts).push(q); w3dLandmarks(parts,spots,signs); const pl=0xbdbab3, cano=0xeeeeea, col=0xa9b0b9, glass=0x9fb4c2, wall=0xd9d5cc; w3d.stY=new Map();
     // an interchange with platforms above ground is entered there: its platforms below ground reach the elevated station by passage
-    for(const st of stations){ const cxI=w3d.stCx&&w3d.stCx.get(st.id); if(!cxI||cxI.n<2||hubOf(cxI.k)) continue; for(const L of lines){ const P=L._p3; if(L.stops.length<2||!P||!P.sU) continue; const k=L.stops.indexOf(st.id); if(k<0) continue; const u=P.sU[k]; if(w3dHAt(P,u)>0.02){ const q=polyAt(P.pts,P.cum,u); (w3d.hubs||(w3d.hubs=[])).push({x:q[0],y:q[1],r:3,cx:cxI.k,elev:1}); break; } } }
-    for(const st of stations){ const here=[]; for(const L of lines){ if(L.stops.length<2||!L._p3||!L._p3.sU) continue; const k=L.stops.indexOf(st.id); if(k<0) continue; const u=L._p3.sU[k], p=polyAt(L._p3.pts,L._p3.cum,u), h=polyHead(L._p3.pts,L._p3.cum,u,0.2); here.push({L,p,h,y:w3dHAt(L._p3,u)}); }
+    for(const st of stations){ const cxI=w3d.stCx&&w3d.stCx.get(st.id); if(!cxI||cxI.n<2||hubOf(cxI.k)) continue; for(const L of lines){ const P=L._p3; if(L.stops.length<2||!P||!P.sU) continue; const k=L.stops.indexOf(st.id); if(k<0||!k&&P.jn) continue; const u=P.sU[k]; if(w3dHAt(P,u)>0.02){ const q=polyAt(P.pts,P.cum,u); (w3d.hubs||(w3d.hubs=[])).push({x:q[0],y:q[1],r:3,cx:cxI.k,elev:1}); break; } } }
+    for(const st of stations){ const here=[]; for(const L of lines){ if(L.stops.length<2||!L._p3||!L._p3.sU) continue; const k=L.stops.indexOf(st.id); if(k<0||!k&&L._p3.jn) continue; const u=L._p3.sU[k], p=polyAt(L._p3.pts,L._p3.cum,u), h=polyHead(L._p3.pts,L._p3.cum,u,0.2); here.push({L,p,h,y:w3dHAt(L._p3,u)}); }
       const cxP=(w3d.stCx&&w3d.stCx.get(st.id)||{k:'s'+st.id}).k, groups=[]; for(const o of here){ const g=groups.find(g=>Math.abs(g[0].h[0]*o.h[0]+g[0].h[1]*o.h[1])>0.85&&dist(g[0].p[0],g[0].p[1],o.p[0],o.p[1])<0.7&&Math.abs(g[0].y-o.y)<0.03); if(g) g.push(o); else groups.push([o]); }
       if(here.length) w3d.stY.set(st.id,Math.max(...here.map(o=>o.y)));
       for(const g of groups){ const hx=g[0].h[0], hy=g[0].h[1], nx=-hy, ny=hx, cx=g.reduce((a,o)=>a+o.p[0],0)/g.length, cy=g.reduce((a,o)=>a+o.p[1],0)/g.length, under=g[0].y<0, dy=g[0].y-TRK;
         const offs=g.map(o=>(o.p[0]-cx)*nx+(o.p[1]-cy)*ny), lo=Math.min(...offs)-W3D_TO-0.0108, hi=Math.max(...offs)+W3D_TO+0.0108, PW=0.03, Lp=W3D_PLAT, mid=(lo+hi)/2, span=hi-lo+2*PW;
         const Gm=new T.Matrix4().makeTranslation(cx,0,cy).multiply(new T.Matrix4().makeRotationY(-Math.atan2(hy,hx)));
         const mk=(list,yo)=>(w,h,d,x,y,z,c)=>{ const q=w3dBox(w,h,d,x,y+yo,z,c); q.m=Gm.clone().multiply(q.m); list.push(q); }, B=mk(under?uparts:parts,dy), S=mk(parts,0);
-        const lc=lineColor(g[0].L), side=(edge,dir,L,back)=>{ const m=Gm.clone().multiply(new T.Matrix4().makeTranslation(0,dy+TRK,edge)); if(dir<0) m.multiply(new T.Matrix4().makeRotationY(Math.PI)); w3d.sides.push({x:cx+nx*edge,z:cy+ny*edge,m,L,st,under,back}); };      /* a side of a platform, fitted out when the viewer is near (22-track3d). dir: which way it lies from the track */
+        const lc=lineColor(g[0].L), side=(edge,dir,L,back,w)=>{ const m=Gm.clone().multiply(new T.Matrix4().makeTranslation(0,dy+TRK,edge)); if(dir<0) m.multiply(new T.Matrix4().makeRotationY(Math.PI)); w3d.sides.push({x:cx+nx*edge,z:cy+ny*edge,m,L,st,under,back,w}); };      /* a side of a platform, fitted out when the viewer is near (22-track3d). dir: which way it lies from the track; w: how far across its ends are closed */
         if(!under) B(Lp+0.06,0.014,span+0.02,0,TRK-0.0082,mid,0xc4c1ba);                                  // the wider deck
         // more than one line through here: an island platform between each pair of them, so every track has a platform face
         { const so=offs.slice().sort((p,q)=>p-q); for(let k=1;k<so.length;k++){ const wI=so[k]-so[k-1]-2*(W3D_TO+0.0108), zc=(so[k]+so[k-1])/2; if(wI<0.014) continue;
             B(Lp,0.0072,wI,0,TRK+0.0036,zc,under?0xd8d5ce:pl); for(const e of [-1,1]) B(Lp,0.0004,0.003,0,TRK+0.0073,zc+e*(wI/2-0.0035),0xf2c200);
             for(const x of [under?-0.34:-0.3,-0.18,0.18,under?0.34:0.3]) B(under?0.004:0.0014,under?0.04:0.032,under?0.004:0.0014,x,TRK+(under?0.0275:0.0235),zc,under?0xeceae4:0xdfe3e7);
-            if(wI>0.0605) for(const e of [-1,1]) side(zc+e*wI/2,-e,(g.find(o=>Math.abs((o.p[0]-cx)*nx+(o.p[1]-cy)*ny-so[e>0?k:k-1])<1e-6)||g[0]).L,false); } }
+            if(wI>0.0605) for(const e of [-1,1]) side(zc+e*wI/2,-e,(g.find(o=>Math.abs((o.p[0]-cx)*nx+(o.p[1]-cy)*ny-so[e>0?k:k-1])<1e-6)||g[0]).L,false,wI/2); } }
         for(const sd of [-1,1]){ const z=sd<0?lo-PW/2:hi+PW/2, edge=sd<0?lo:hi;
-          B(Lp,0.0072,PW,0,TRK+0.0036,z,under?0xd8d5ce:pl); B(Lp,0.0004,0.003,0,TRK+0.0073,edge+sd*0.0035,0xf2c200); side(edge,sd,g[sd<0?offs.indexOf(Math.min(...offs)):offs.indexOf(Math.max(...offs))].L,true);        // platform and tactile strip
+          B(Lp,0.0072,PW,0,TRK+0.0036,z,under?0xd8d5ce:pl); B(Lp,0.0004,0.003,0,TRK+0.0073,edge+sd*0.0035,0xf2c200); side(edge,sd,g[sd<0?offs.indexOf(Math.min(...offs)):offs.indexOf(Math.max(...offs))].L,true,under?PW+0.0006:PW-0.0006);        // platform and tactile strip
           if(!under) B(Lp,0.0062,0.0012,0,TRK+0.0101,z+sd*(PW/2-0.0006),0xc9c6be);   // a low wall along the outer edge
           for(const x of [under?-0.34:-0.3,-0.18,0.18,under?0.34:0.3]) B(under?0.004:0.0014,under?0.04:0.032,under?0.004:0.0014,x,TRK+(under?0.0275:0.0235),z+sd*(PW/2-0.004)*(under?0:1),under?0xeceae4:0xdfe3e7);    // columns
           if(under) B(Lp,0.004,0.0012,0,TRK+0.022,z+sd*(PW/2+0.0014),lc);                                                         // a band in the line colour along the wall
@@ -724,8 +745,9 @@ function w3dBuild(){
             Hx(hl,0.052,0.002,0,TRK+0.024,zw,0xcbc8c0); Hx(hl,0.012,0.0006,0,TRK+0.0135,zw-sd*0.0014,0xa7a39a);                         // wall and dado
             Hh(Lp,0.0070,0.0006,0,TRK+0.0035,edge+sd*0.0001,0x97938b); Hx(Lp*0.94,0.0006,0.005,0,TRK+0.0488,zp,0xffffff);               // platform edge, strip lights
             for(let x=-Lp/2+0.07,q=0;x<Lp/2-0.05;x+=0.115,q++){ if(q%3===1) continue; Hx(0.04,0.016,0.0006,x,TRK+0.034,zw-sd*0.0016,POST[(q+st.id)%POST.length]); } }      // posters
-          { const iv=offs.map(o=>[o-TUN_W,o+TUN_W]).sort((p,q)=>p[0]-q[0]); let zc=z0; const gaps=[]; for(const [a,b] of iv){ if(a>zc+0.001) gaps.push([zc,a]); zc=Math.max(zc,b); } if(zc<z1-0.001) gaps.push([zc,z1]);
-            for(const ex of [-1,1]){ for(const [a,b] of gaps) Hx(0.002,0.052,b-a,ex*hl/2,TRK+0.024,(a+b)/2,0xbfbcb4); Hx(0.002,0.052-TUN_H,z1-z0,ex*hl/2,TRK+TUN_H-0.002+(0.052-TUN_H)/2,mid,0xbfbcb4); } }                         // end walls, open where the tunnels leave
+          for(const ex of [-1,1]){ const on=g.map(o=>{ const P=o.L._p3, s=ex*Math.sign(o.h[0]*hx+o.h[1]*hy), u=P.sU[o.L.stops.indexOf(st.id)]+s*hl/2; if(o.L.loop||u>0&&u<P.cum[P.cum.length-1]) return true; const c=tkAt(P,u); return lines.some(l=>{ if(l===o.L||l.stops.length<2||!l._p3) return false; const q=w3dNear(l,c[0],c[1]), h=polyHead(l._p3.pts,l._p3.cum,q[2],0.03); return dist(q[0],q[1],c[0],c[1])<0.015&&Math.abs(h[0]*hx+h[1]*hy)>0.7&&Math.abs(w3dHAt(l._p3,q[2])-o.y)<0.03; }); });      /* (a line that ends here leaves by no tunnel: there the hall is walled up, unless a branch goes on; one that only crosses there does not) */
+            const iv=offs.filter((_,i)=>on[i]).map(o=>[o-TUN_W-0.0004,o+TUN_W+0.0004]).sort((p,q)=>p[0]-q[0]); let zc=z0; const gaps=[]; for(const [a,b] of iv){ if(a>zc+0.001) gaps.push([zc,a]); zc=Math.max(zc,b); } if(zc<z1-0.001) gaps.push([zc,z1]);      /* (by a hair wider than the tunnel, or the edge of the wall shines through its lining) */
+            for(const [a,b] of gaps) Hx(0.002,0.052,b-a,ex*hl/2,TRK+0.024,(a+b)/2,0xbfbcb4); Hx(0.002,0.0506-TUN_H,z1-z0,ex*hl/2,TRK+(0.0494+TUN_H)/2,mid,0xbfbcb4); }                         // end walls, open where the tunnels leave
           // the way up. One for a whole interchange (a single station building for every line that meets here, the way a big Japanese
           // station is one building), on dry ground with its whole footprint clear of the roadway; if no such plot is free, the
           // building stands on both sides of the street with a glazed bridge across it.
@@ -794,7 +816,7 @@ function w3dBuild(){
     if(hall.length){ const m=new T.Mesh(w3dMerge(hall),new T.MeshBasicMaterial({vertexColors:true,fog:false,side:T.DoubleSide})); m.layers.enable(1); w3dAddCut(m,true); }
     if(hallX.length){ const hm=new T.MeshBasicMaterial({vertexColors:true,fog:false,side:T.DoubleSide}); w3d.shellM.push(hm); const m=new T.Mesh(w3dMerge(hallX),hm); m.layers.enable(2); w3dAddCut(m,true); } }
   // the rider's own train (seen from outside in the chase view)
-  w3d.myTrain=null; const L0=lines.find(l=>l.stops.length>=2); if(L0){ const tr=w3d.trains[0]; w3d.myTrain=w3dAdd(new T.InstancedMesh(tr.geo,w3d.myM||(w3d.myM=w3dVehMat({roughness:0.3,metalness:0.35})),W3D_CARS));      /* the train being ridden: lit at night like every other */ w3d.myTrain.castShadow=true; w3d.myTrain.layers.enable(1); w3d.myTrain.layers.enable(3); w3d.myTrain.frustumCulled=false; }
+  w3d.myTrain=null; const L0=lines.find(l=>l.stops.length>=2); if(L0){ const tr=w3d.trains[0]; w3d.myTrain=w3dAdd(new T.InstancedMesh(tr.geo,w3d.myM||(w3d.myM=w3dVehMat({roughness:0.3,metalness:0.35},true)),W3D_CARS));      /* the train being ridden: lit at night like every other */ w3d.myTrain.instanceColor=new T.InstancedBufferAttribute(new Float32Array(W3D_CARS*3),3); w3d.myTrain.castShadow=true; w3d.myTrain.layers.enable(1); w3d.myTrain.layers.enable(3); w3d.myTrain.frustumCulled=false; }
   for(const o of w3d.objs){ o.updateMatrix(); o.matrixAutoUpdate=false; }      // none of it moves
   w3d.bcStale=true; w3d.labels.forEach(l=>l.el.remove()); w3d.labels=[]; }
 function w3dNear(L,x,y){ const P=L._p3?L._p3.pts:null; if(!P) return [x,y,0]; const C=L._p3.cum; let bd=1e9, bx=x, by=y, bu=0; for(let i=1;i<P.length;i++){ const a=P[i-1], b=P[i], dx=b[0]-a[0], dy=b[1]-a[1], l2=dx*dx+dy*dy||1e-9, q=clamp(((x-a[0])*dx+(y-a[1])*dy)/l2,0,1), xx=a[0]+dx*q, yy=a[1]+dy*q, d=(xx-x)**2+(yy-y)**2; if(d<bd){ bd=d; bx=xx; by=yy; bu=C[i-1]+(C[i]-C[i-1])*q; } } return [bx,by,bu]; }
@@ -872,15 +894,24 @@ function w3dDeepSeg(hall,hallX,ax,az,bx,bz,y,lc){ const T=w3d.T, d=dist(ax,az,bx
     for(let x=-d/2+0.1;x<d/2-0.08;x+=0.24) for(const sd of [-1,1]) cb(hall,0.05,0.016,0.0006,x,y+0.016,sd*(W/2-0.0012),[0xd9534f,0x3f7fbf,0xe0a030,0x4f9e62][Math.round((x+sd)*7)&3]); } }
 function w3dShaft(hall,hallX,x,z,y0,y1){ const T=w3d.T, h=y1-y0; if(h<=0.01) return; const cb=(list,w,hh,d,dx,yy,dz,c)=>list.push(w3dBox(w,hh,d,x+dx,yy,z+dz,c));
   cb(hall,0.06,0.002,0.06,0,y0,0,0xd8d5ce); for(const e of [-1,1]){ cb(hallX,0.002,h,0.06,e*0.03,y0+h/2,0,0xcbc8c0); cb(hallX,0.06,h,0.002,0,y0+h/2,e*0.03,0xcbc8c0); } cb(hall,0.012,h*0.96,0.02,0,y0+h/2,0,0x8f98a3); }
+// how far a point of a path lies from a place on it (a loop closes: its end is its beginning)
+function w3dOff(P,v,u){ let d=P.cum[v]-u; if(P.loop){ const len=P.cum[P.cum.length-1]; if(d>len/2) d-=len; else if(d<-len/2) d+=len; } return d; }
+// a path with points of its own at some places on it (none where it has one within 3 m)
+function w3dKnots(P,U){ const c=P.cum, E=0.02, W=U.filter(u=>u>E&&u<c[c.length-1]-E).sort((a,b)=>a-b), pts=[P.pts[0]], cum=[c[0]], Y=[P.Y[0]]; let q=0; for(let i=1;i<c.length;i++){ for(;q<W.length&&W[q]<c[i]+E;q++){ const u=W[q]; if(u>c[i]-E||u<cum[cum.length-1]+E) continue; const f=(u-c[i-1])/(c[i]-c[i-1]), a=P.pts[i-1], b=P.pts[i]; pts.push([lerp(a[0],b[0],f),lerp(a[1],b[1],f)]); cum.push(u); Y.push(lerp(P.Y[i-1],P.Y[i],f)); } pts.push(P.pts[i]); cum.push(c[i]); Y.push(P.Y[i]); } P.pts=pts; P.cum=cum; P.Y=Y; }
 function w3dStationPlan(){ const gap=DECK*2+0.012, gapS=gap+0.042; w3d.stShift=new Map();      /* at a station the lines of one direction stand further apart: there is an island platform between each pair */
+  // the track is straight from one end of a platform to the other, and a little beyond: it has a point there to turn at
+  for(const L of lines) if(L.stops.length>=2&&L._p3&&L._p3.sU) w3dKnots(L._p3,L._p3.sU.flatMap(u=>[u-0.5,u+0.5]));
+  const way=(P,u)=>{ if(!P.loop) return polyHead(P.pts,P.cum,u,0.5); const len=P.cum[P.cum.length-1], a=polyAt(P.pts,P.cum,(u-0.5+len)%len), b=polyAt(P.pts,P.cum,(u+0.5)%len), l=dist(a[0],a[1],b[0],b[1])||1; return [(b[0]-a[0])/l,(b[1]-a[1])/l]; };
+  // how far a station bends the track towards its platforms, on either side: not into those of the next one
+  const reach=(P,k)=>{ const s=P.sU, n=s.length, r=g=>clamp(g-0.53,0.6,1.9); return [r(k?s[k]-s[k-1]:P.loop?s[n-1]-s[n-2]:9),r(k+1<n?s[k+1]-s[k]:9)]; };
   // stations of different lines that stand right next to each other are one complex: laid out together, so their platforms cannot overlap
   const used=stations.filter(st=>lines.some(L=>L.stops.length>=2&&L._p3&&L._p3.sU&&L.stops.includes(st.id))), par=used.map((_,i)=>i), find=i=>{ while(par[i]!==i) i=par[i]=par[par[i]]; return i; };
   const shares=(a,b)=>lines.some(L=>L.stops.includes(a.id)&&L.stops.includes(b.id));
   for(let i=0;i<used.length;i++) for(let j=i+1;j<used.length;j++) if(dist(used[i].x,used[i].y,used[j].x,used[j].y)<1.25&&!shares(used[i],used[j])) par[find(i)]=find(j);
   const comps=new Map(); used.forEach((st,i)=>{ const r=find(i); if(!comps.has(r)) comps.set(r,[]); comps.get(r).push(st); });
   w3d.stCx=new Map(); let ck=0;
-  for(const sts of comps.values()){ const here=[], cx=sts.reduce((a,q)=>a+q.x,0)/sts.length, cy=sts.reduce((a,q)=>a+q.y,0)/sts.length, nL=new Set(lines.filter(L=>L.stops.length>=2&&sts.some(q=>L.stops.includes(q.id))).map(L=>L.id)).size; ck++; for(const q of sts) w3d.stCx.set(q.id,{k:'c'+ck,n:nL,x:cx,y:cy});
-    for(const st of sts) for(const L of lines){ if(L.stops.length<2||!L._p3||!L._p3.sU) continue; const k=L.stops.indexOf(st.id); if(k<0) continue; const P=L._p3, u=P.sU[k]; here.push({P,u,h:polyHead(P.pts,P.cum,u,0.5),p:polyAt(P.pts,P.cum,u)}); }
+  for(const sts of comps.values()){ const here=[], cx=sts.reduce((a,q)=>a+q.x,0)/sts.length, cy=sts.reduce((a,q)=>a+q.y,0)/sts.length, nL=new Set(lines.filter(L=>L.stops.length>=2&&sts.some(q=>L.stops.includes(q.id))).map(lineKey)).size; ck++; for(const q of sts) w3d.stCx.set(q.id,{k:'c'+ck,n:nL,x:cx,y:cy});
+    for(const st of sts) for(const L of lines){ if(L.stops.length<2||!L._p3||!L._p3.sU) continue; const k=L.stops.indexOf(st.id); if(k<0||!k&&L._p3.jn) continue; const P=L._p3, u=P.sU[k]; here.push({P,u,h:way(P,u),p:polyAt(P.pts,P.cum,u),r:reach(P,k)}); }
     if(!here.length) continue; const cl=[];
     for(const o of here){ const c=cl.find(c=>Math.abs(c.ax[0]*o.h[0]+c.ax[1]*o.h[1])>0.72); if(c) c.m.push(o); else cl.push({ax:o.h.slice(),m:[o]}); }
     cl.sort((a,b)=>b.m.length-a.m.length); const under=w3dHAt(here[0].P,here[0].u)<0;
@@ -895,8 +926,18 @@ function w3dStationPlan(){ const gap=DECK*2+0.012, gapS=gap+0.042; w3d.stShift=n
         // above ground, a line crossing the main ones goes underground through the station: one station, its platforms on two levels,
         // the crossing line's beneath the others' (a level deeper again for a third direction)
         const yNow=w3dHAt(P,o.u), dY=ci&&!under?(UGY-0.07*(ci-1))-yNow:dY0, ease=ci&&!under?4.6:3.6;
-        for(let v=0;v<P.pts.length;v++){ const du=Math.abs(P.cum[v]-o.u); if(du>ease) continue;
-          if(du<1.9){ const w=1-smooth(du,0.75,1.9), q=P.pts[v], t=(q[0]-cx)*ax[0]+(q[1]-cy)*ax[1]; P.pts[v]=[q[0]+(cx+ax[0]*t+n[0]*want-q[0])*w,q[1]+(cy+ax[1]*t+n[1]*want-q[1])*w]; }
+        /* Where the line comes in at an angle to its platforms, its points are set out along them by their distance on the
+           way (their shadow on the platforms' line, as elsewhere, would be shorter than the platforms, and in a hairpin
+           nothing at all), and from the end of the platforms one curve leads over into the line as it was. */
+        const t0=(o.p[0]-cx)*ax[0]+(o.p[1]-cy)*ax[1], sg=o.h[0]*ax[0]+o.h[1]*ax[1]<0?-1:1, on=t=>[cx+ax[0]*t+n[0]*want,cy+ax[1]*t+n[1]*want], at=u=>polyAt(P.pts,P.cum,P.loop?(u%len+len)%len:u);
+        const turn=[-1,1].map((e,j)=>{ const R=o.r[j], u=o.u+e*0.5; if(!P.loop&&(u<0||u>len)) return null; const q=at(u); if((((q[0]-cx)*ax[0]+(q[1]-cy)*ax[1])-t0)*sg*e>=0.485) return null;
+          const A=on(t0+sg*e*0.5), B=at(o.u+e*R), a=at(o.u+e*(R-0.06)), b=at(o.u+e*(R+0.06)), hl=dist(a[0],a[1],b[0],b[1])||1, hb=[(b[0]-a[0])/hl,(b[1]-a[1])/hl], ha=[ax[0]*sg*e,ax[1]*sg*e];
+          // (as round as it can be: Hobby's rule for how far a curve goes on in the direction it sets out in)
+          const cd=dist(A[0],A[1],B[0],B[1])||1, cx1=(B[0]-A[0])/cd, cy1=(B[1]-A[1])/cd, c0=cx1*ha[0]+cy1*ha[1], s0=cx1*ha[1]-cy1*ha[0], c1=cx1*hb[0]+cy1*hb[1], s1=cy1*hb[0]-cx1*hb[1], al=Math.SQRT2*(s0-s1/16)*(s1-s0/16)*(c0-c1), ma=cd*clamp((2+al)/Math.max(0.1,1+0.618*c0+0.382*c1),0.5,2.6), mb=cd*clamp((2-al)/Math.max(0.1,1+0.618*c1+0.382*c0),0.5,2.6);
+          return s=>{ const q=(s-0.5)/(R-0.5), q2=q*q, q3=q2*q, c=[2*q3-3*q2+1,q3-2*q2+q,3*q2-2*q3,q3-q2]; return [0,1].map(i=>c[0]*A[i]+c[1]*ma*ha[i]+c[2]*B[i]+c[3]*mb*hb[i]); }; });
+        if(turn[0]||turn[1]) w3dKnots(P,[-1,1].flatMap((e,j)=>{ const U=[]; if(turn[j]) for(let s=0.6;s<o.r[j];s+=0.1){ const u=o.u+e*s; U.push(P.loop?(u+len)%len:u); } return U; }).filter(u=>u>0&&u<len));
+        for(let v=0;v<P.pts.length;v++){ const s=w3dOff(P,v,o.u), du=Math.abs(s), j=s<0?0:1, R=o.r[j]; if(du>ease) continue;
+          if(du<R){ if(turn[j]) P.pts[v]=du<=0.5?on(t0+sg*s):turn[j](du); else { const w=1-smooth(du,Math.max(0.53,R*0.75/1.9),R), q=P.pts[v], g=on((q[0]-cx)*ax[0]+(q[1]-cy)*ax[1]); P.pts[v]=[q[0]+(g[0]-q[0])*w,q[1]+(g[1]-q[1])*w]; } }
           if(dY) P.Y[v]+=dY*(1-smooth(du,1.0,ease)); } }); }); }
   for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; for(let i=1;i<P.pts.length;i++) P.cum[i]=P.cum[i-1]+dist(P.pts[i-1][0],P.pts[i-1][1],P.pts[i][0],P.pts[i][1]); } }
 /* No line passes through another, and none runs at the level of the water.
@@ -913,51 +954,57 @@ function w3dCrossings(){ const Ls=lines.filter(L=>L.stops.length>=2&&L._p3), gri
           const t=((cx-ax)*sy-(cy-ay)*sx)/den, u=((cx-ax)*ry-(cy-ay)*rx)/den; if(t<0||t>=1||u<0||u>=1) continue;
           const ua=lerp(P.cum[i-1],P.cum[i],t), ub=lerp(Q.cum[j-1],Q.cum[j],u); out.push({A:P,B:Q,ua,ub,x:ax+rx*t,y:ay+ry*t,par:Math.abs(rx*sx+ry*sy)/(la*lb)}); } } } });
   return out; }
-function w3dBump(P,u,dY,flat,ease){ for(let v=0;v<P.pts.length;v++){ const du=Math.abs(P.cum[v]-u); if(du<ease) P.Y[v]+=dY*(1-smooth(du,flat,ease)); } }
-function w3dLevelPlan(){ const room=(P,u)=>{ let m=9; for(const s of (P.sU||[])) m=Math.min(m,Math.abs(s-u)); return m; };
-  const sep=()=>{ for(let pass=0;pass<5;pass++){ let n=0;
-    for(const c of w3dCrossings()){ if(c.par>0.94) continue; const ya=w3dHAt(c.A,c.ua), yb=w3dHAt(c.B,c.ub), gapY=Math.abs(ya-yb); if(gapY>=0.058) continue;
-      const ra=room(c.A,c.ua), rb=room(c.B,c.ub), mvA=ra>rb, P=mvA?c.A:c.B, u=mvA?c.ua:c.ub, r=Math.max(ra,rb), yM=mvA?ya:yb, yO=mvA?yb:ya, ease=clamp(r-W3D_PLAT/2-0.05,0.6,3.6); if(r<W3D_PLAT/2+0.7){ // both are at their platforms here (an interchange): one whole station moves a level, platforms and all
-        const both=ya>0.003&&yb>0.003, mA=both?ya>=yb:ya<=yb, P2=mA?c.A:c.B, u2=mA?c.ua:c.ub, y2=mA?ya:yb, yo=mA?yb:ya; w3dBump(P2,u2,both?(yo+0.072)-y2:(yo-0.068)-y2,W3D_PLAT/2+0.3,W3D_PLAT/2+2.2); n++; continue; } n++;
+function w3dBump(P,u,dY,flat,ease){ for(let v=0;v<P.pts.length;v++){ const du=Math.abs(w3dOff(P,v,u)); if(du<ease) P.Y[v]+=dY*(1-smooth(du,flat,ease)); } }
+function w3dLevelPlan(){ const stopBy=(P,u)=>{ let b=1e9; for(const s of (P.sU||[])) if(Math.abs(s-u)<Math.abs(b-u)) b=s; return b; }, room=(P,u)=>Math.min(9,Math.abs(stopBy(P,u)-u));
+  const sep=()=>{ let any=false; for(let pass=0;pass<5;pass++){ let n=0; jnY();
+    for(const c of w3dCrossings()){ if(c.par>0.94||jnSame(c.A,c.B,c.ua,c.ub)) continue; const ya=w3dHAt(c.A,c.ua), yb=w3dHAt(c.B,c.ub), gapY=Math.abs(ya-yb); if(gapY>=0.058) continue;
+      const ra=room(c.A,c.ua), rb=room(c.B,c.ub), mvA=ra>rb, P=mvA?c.A:c.B, u=mvA?c.ua:c.ub, r=Math.max(ra,rb), yM=mvA?ya:yb, yO=mvA?yb:ya, ease=clamp(r-W3D_PLAT/2-0.12,0.6,3.6); if(r<W3D_PLAT/2+0.7){ // both are at their platforms here (an interchange): one whole station moves a level, platforms and all
+        const both=ya>0.003&&yb>0.003, mA=both?ya>=yb:ya<=yb, P2=mA?c.A:c.B, u2=mA?c.ua:c.ub, y2=mA?ya:yb, yo=mA?yb:ya, fl=W3D_PLAT/2+Math.max(0.3,(mA?ra:rb)+0.1);
+        // (a full level at the platforms too, if they are those of one station: lines that part there may cross only just beyond)
+        const Q2=mA?c.B:c.A, s2=stopBy(P2,u2), so=stopBy(Q2,mA?c.ub:c.ua), a2=polyAt(P2.pts,P2.cum,s2), ao=polyAt(Q2.pts,Q2.cum,so), lift=(y,o)=>both?o+0.072-y:o-0.068-y, d1=lift(y2,yo), d2=dist(a2[0],a2[1],ao[0],ao[1])<0.9?lift(w3dHAt(P2,s2),w3dHAt(Q2,so)):d1; w3dBump(P2,u2,both?Math.max(d1,d2):Math.min(d1,d2),fl,fl+1.9); n++; continue; } n++;
       // up over it if both are in the air and the other is not higher already; otherwise down under it
       const up=yO>0.003&&yM>0.003, dY=up?(yO+0.072)-yM:(yO-0.068)-yM; w3dBump(P,u,dY,Math.min(0.5,ease*0.3),ease); }
-    if(!n) break; } }; sep();
+    if(!n) break; any=true; } jnY(); return any; }; sep();
   // nothing at water level
   for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; const n=P.pts.length, wet=P.pts.map(q=>waterSD(q[0],q[1])<0.12); let a=-1;
     for(let v=0;v<=n;v++){ const bad=v<n&&wet[v]&&P.Y[v]>-0.116&&P.Y[v]<0.05; if(bad&&a<0) a=v; if(!bad&&a>=0){ const b=v-1; let ym=0; for(let k=a;k<=b;k++) ym+=P.Y[k]; ym/=(b-a+1);
         // over it or under it, whichever the line is nearer to; the points either side ease to that height, but never back into the band
         const down=ym<-0.01, T=down?-0.12:0.054, u=(P.cum[a]+P.cum[b])/2, hw=(P.cum[b]-P.cum[a])/2+0.2;
-        for(let k=0;k<n;k++){ const du=Math.abs(P.cum[k]-u); if(du>=hw+1.6||((k<a||k>b)&&wet[k])) continue; const ny=lerp(P.Y[k],T,1-smooth(du,hw,hw+1.6)); P.Y[k]=down?Math.min(P.Y[k],ny):Math.max(P.Y[k],ny); } a=-1; } } }
+        for(let k=0;k<n;k++){ const du=Math.abs(w3dOff(P,k,u)); if(du>=hw+1.6||((k<a||k>b)&&wet[k])) continue; const ny=lerp(P.Y[k],T,1-smooth(du,hw,hw+1.6)); P.Y[k]=down?Math.min(P.Y[k],ny):Math.max(P.Y[k],ny); } a=-1; } } }
   // A station stands on level track: a line still climbing or sinking where it stops is levelled through the platforms (at
   // the height it had in the middle of them, or just clear of street level if that was neither above nor below it), and
   // takes up its slope again beyond their ends.
-  for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2||!P.sU) continue; const flat=W3D_PLAT/2+0.12, fix=[];
-    for(const u of P.sU){ let ys=w3dHAt(P,u); const band=ys>-0.055&&ys<0.03; if(!band&&Math.abs(w3dHAt(P,u-0.4)-ys)<0.003&&Math.abs(w3dHAt(P,u+0.4)-ys)<0.003) continue; if(band) ys=ys<-0.012?-0.068:TRK;      /* a station half way up is put on the full viaduct, clear over any street beneath, or underground */ fix.push([u,ys]); }
+  const level=()=>{ let any=false; for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2||!P.sU) continue; const flat=W3D_PLAT/2+0.12, fix=[], len=P.cum[P.cum.length-1];
+    for(const u of P.sU){ const at=d=>w3dHAt(P,P.loop?((u+d)%len+len)%len:u+d); let ys=at(0); const band=ys>-0.055&&ys<0.03; if(!band&&[-0.5,-0.4,0.4,0.5].every(d=>Math.abs(at(d)-ys)<0.0006)) continue; any=true; if(band) ys=ys<-0.012?-0.068:TRK;      /* a station half way up is put on the full viaduct, clear over any street beneath, or underground */ const go=[-0.5,0.5].map(d=>clamp(Math.abs(at(d)-ys)*25,0.15,1.3)); fix.push([u,ys,go]); }      /* (go: over how long a way the slope is taken up again: no longer than it takes, there may be a crossing just beyond) */
     // each point answers to the station nearest it only, so two stations close together cannot pull each other's platforms out of level
-    if(fix.length) for(let v=0;v<P.pts.length;v++){ let bd=1e9, by=0, near=1e9; for(const u of P.sU) near=Math.min(near,Math.abs(P.cum[v]-u)); for(const [u,ys] of fix){ const du=Math.abs(P.cum[v]-u); if(du<bd){ bd=du; by=ys; } } if(bd<flat+1.3&&bd<=near+1e-6) P.Y[v]=lerp(P.Y[v],by,1-smooth(bd,flat,flat+1.3)); } }
+    if(fix.length) for(let v=0;v<P.pts.length;v++){ let bd=1e9, by=0, be=0, near=1e9; for(const u of P.sU) near=Math.min(near,Math.abs(P.cum[v]-u)); for(const [u,ys,go] of fix){ const du=Math.abs(P.cum[v]-u); if(du<bd){ bd=du; by=ys; be=go[P.cum[v]<u?0:1]; } } if(bd<flat+be&&bd<=near+1e-6) P.Y[v]=lerp(P.Y[v],by,1-smooth(bd,flat,flat+be)); } } return any; }; level();
   // at an interchange, lines that cross there (rather than run side by side) are on different levels, a full level apart:
   // each in turn is moved a level further from the street (down if it is underground, up if it is in the air) until it
   // meets none of the others already placed. Crossing pairs, handled one at a time above, can otherwise end on one level.
-  const stack=()=>{ const by=new Map(); for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2||!P.sU) continue; L.stops.forEach((id,k)=>{ const u=P.sU[k]; if(u==null) return; const h=polyHead(P.pts,P.cum,u,0.3); (by.get(id)||by.set(id,[]).get(id)).push({P,u,h}); }); }
+  // Lines that do run side by side there share one hall or one viaduct: the later ones come to the height of the first.
+  const stack=()=>{ const by=new Map(); for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2||!P.sU) continue; L.stops.forEach((id,k)=>{ const u=P.sU[k]; if(u==null||!k&&P.jn) return; const h=polyHead(P.pts,P.cum,u,0.3); (by.get(id)||by.set(id,[]).get(id)).push({P,u,h}); }); }
     for(const [id,arr] of by){ if(arr.length<2) continue; const done=[];
-      for(const o of arr){ for(let g=0;g<4;g++){ const y=w3dHAt(o.P,o.u), hit=done.find(d=>Math.abs(d.h[0]*o.h[0]+d.h[1]*o.h[1])<0.9&&Math.abs(w3dHAt(d.P,d.u)-y)<0.06); if(!hit) break;
-          const yh=w3dHAt(hit.P,hit.u), up=y>0.003&&yh>0.003, ny=up?Math.max(y,yh)+0.072:Math.min(y,yh)-0.068; w3dBump(o.P,o.u,ny-y,W3D_PLAT/2+0.3,W3D_PLAT/2+2.2); }
+      for(const o of arr){ const join=()=>{ const y=w3dHAt(o.P,o.u), d=done.find(d=>Math.abs(d.h[0]*o.h[0]+d.h[1]*o.h[1])>=0.9&&Math.abs(w3dHAt(d.P,d.u)-y)<0.055); if(d) w3dBump(o.P,o.u,w3dHAt(d.P,d.u)-y,W3D_PLAT/2+0.3,W3D_PLAT/2+2.2); return !!d; };
+        if(!join()) for(let g=0;g<4;g++){ const y=w3dHAt(o.P,o.u), hit=done.find(d=>Math.abs(d.h[0]*o.h[0]+d.h[1]*o.h[1])<0.9&&Math.abs(w3dHAt(d.P,d.u)-y)<0.06); if(!hit) break;
+          const yh=w3dHAt(hit.P,hit.u), up=y>0.003&&yh>0.003, ny=up?Math.max(y,yh)+0.072:Math.min(y,yh)-0.068; w3dBump(o.P,o.u,ny-y,W3D_PLAT/2+0.3,W3D_PLAT/2+2.2); if(join()) break; }
         done.push(o); } } };
-  stack(); sep(); stack();      /* and once more, for crossings those rules brought back together */
+  jnY(); stack(); sep(); for(let i=0;i<4;i++){ stack(); level(); if(!sep()) break; } jnY();      /* and again, for crossings those rules brought back together, and platforms they left on a slope */
   // Last: no part of a ramp (track too low for a street beneath it, and not yet covered) lies over a street or the railway.
   // Such a point is taken right up (to the low end of the viaduct) or right down (into the covered way), whichever it is
   // nearer, and the track between it and that end is made to keep climbing or falling, so the ramp is steeper there.
   // Tested all along the track, not only at its points: a ramp between two points can pass over a street half way along.
   // Both ends of such a stretch are moved, and the rest of the way to the viaduct (or the covered way) with them.
   const onIt=(x,z)=>w3dOnRoad(x,z,0.035)||railDist(x,z)<0.14;
-  for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; const n=P.pts.length, Y=P.Y, UP=0.05, DN=-0.055, upBand=y=>y>=-0.002&&y<UP, dnBand=y=>y<-0.002&&y>DN;
+  const ramps=()=>{ for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; const n=P.pts.length, Y=P.Y, UP=0.05, DN=-0.055, upBand=y=>y>=-0.002&&y<UP, dnBand=y=>y<-0.002&&y>DN;
     for(let pass=0;pass<4;pass++){ let moved=false;
       for(let v=1;v<n;v++){ if(P.hill&&(P.hill[v]||P.hill[v-1])) continue; const a=P.pts[v-1], b=P.pts[v], m=Math.max(1,Math.ceil(dist(a[0],a[1],b[0],b[1])/0.04)); let hy=null;
         for(let k=0;k<=m&&hy==null;k++){ const f=k/m, y=lerp(Y[v-1],Y[v],f); if(!(y<0.047&&y>-0.052)) continue; if(onIt(lerp(a[0],b[0],f),lerp(a[1],b[1],f))) hy=y; }
         if(hy==null) continue; moved=true;
         if(hy>=-0.002){ let k=v-1; while(k>=0&&upBand(Y[k])) k--; if(k>=0&&Y[k]>=UP){ for(let q=k+1;q<=v;q++) Y[q]=Math.max(Y[q],UP); } else { let q=v; while(q<n&&upBand(Y[q])) q++; for(let r=v-1;r<q;r++) Y[r]=Math.max(Y[r],UP); } }      /* up to the viaduct, on whichever side it is */
         else { let k=v-1; while(k>=0&&dnBand(Y[k])) k--; if(k>=0&&Y[k]<=DN){ for(let q=k+1;q<=v;q++) Y[q]=Math.min(Y[q],DN); } else { let q=v; while(q<n&&dnBand(Y[q])) q++; for(let r=v-1;r<q;r++) Y[r]=Math.min(Y[r],DN); } } }      /* or down into the covered way */
-      if(!moved) break; } } }
+      if(!moved) break; } } };
+  // (a ramp pushed along by a street under it can run into a platform: that is level again before anything else counts)
+  for(let i=0;i<3;i++){ ramps(); if(!level()) break; } }
 /* The places a city is known by, as models rather than icons: the main line railway with its tracks and a train on it,
    the central station (platforms under canopies, a hall with a clock tower, a footbridge), the coach station (a
    canopy over the bays, coaches waiting) and every airport (runways with their markings, taxiways, a terminal with
@@ -1186,14 +1233,15 @@ const W3D_PLAT=0.8;                       // platform length in cells (120 m: a 
 function w3dStopsOn(L){ const P=L._p3, len=P.cum[P.cum.length-1], sc=stopCum(L), tot=sc[sc.length-1]||1, out=[];
   L.stops.forEach((id,k)=>{ const s0=stById(id), [sx3,sy3]=st3(s0), s={x:sx3,y:sy3}, e=sc[k]/tot*len; let bd=1e9, bu=e; for(let i=1;i<P.pts.length;i++){ if(P.cum[i]<e-2||P.cum[i-1]>e+2) continue; const a=P.pts[i-1], b=P.pts[i], dx=b[0]-a[0], dy=b[1]-a[1], l2=dx*dx+dy*dy||1e-9, q=clamp(((s.x-a[0])*dx+(s.y-a[1])*dy)/l2,0,1), d=(a[0]+dx*q-s.x)**2+(a[1]+dy*q-s.y)**2; if(d<bd){ bd=d; bu=P.cum[i-1]+q*(P.cum[i]-P.cum[i-1]); } }
     { const sh=w3d.stShift&&w3d.stShift.get(L.id+'|'+id); if(sh) bu=clamp(bu+sh,0,len); } out.push(k&&bu<out[k-1]?out[k-1]:bu); });
-  if(L.loop) out.push(len); P.sU=out; P.sched=P.schedR=null; return out; }
+  if(L.loop) out.push(len); if(P.j) out[0]=0; P.sU=out; P.sched=P.schedR=null; return out; }
 // the parts of a polyline outside some intervals of its length
 function w3dSubPolys(pts,cum,cuts){ const out=[], len=cum[cum.length-1], keep=[]; let u=0; for(const [a,b] of cuts.slice().sort((p,q)=>p[0]-q[0])){ if(a>u) keep.push([u,a]); u=Math.max(u,b); } if(u<len) keep.push([u,len]);
   for(const [a,b] of keep){ if(b-a<0.02) continue; const pc=[polyAt(pts,cum,a)]; for(let i=0;i<pts.length;i++) if(cum[i]>a&&cum[i]<b) pc.push(pts[i]); pc.push(polyAt(pts,cum,b)); out.push(pc); } return out; }
 // the other trains keep a timetable: they brake into every station, wait, and pull away again, there and back
-function w3dSched(L,rev){ const P=L._p3; if(rev?P.schedR:P.sched) return rev?P.schedR:P.sched; const sU=P.sU||w3dStopsOn(L), v=isRapid(L)?W_SPD.rapid:W_SPD.ride, a=isRapid(L)?W_ACC.rapid:W_ACC.ride, dw=isRapid(L)?6:W_DWELL, legs=[];
+function w3dSched(L,rev){ const P=L._p3, sv=P.sv; if(rev?P.schedR:P.sched) return rev?P.schedR:P.sched; const sU=P.sU||w3dStopsOn(L), v=isRapid(L)?W_SPD.rapid:W_SPD.ride, a=isRapid(L)?W_ACC.rapid:W_ACC.ride, dw=isRapid(L)?6:W_DWELL, legs=[];
   const leg=(u0,u1)=>{ const d=Math.abs(u1-u0); if(d<1e-4) return; legs.push({u0,u1,d,run:runTime(d,v,a),dw}); };
   if(!rev) for(let i=0;i<sU.length-1;i++) leg(sU[i],sU[i+1]); if(rev||!L.loop) for(let i=sU.length-1;i>0;i--) leg(sU[i],sU[i-1]);      /* rev: a loop the other way round */
+  if(sv&&legs.length){ const E=legs[(legs.length>>1)-1], Z=legs[legs.length-1]; E.dw+=sv.wE; Z.dw+=sv.wT; E.turn=Z.turn=1; }      /* a service waits at both its ends until there is room between the line's own trains */
   let T=0; for(const l of legs){ l.t0=T; T+=l.run+l.dw; } const S={legs,T,v,a}; if(rev) P.schedR=S; else P.sched=S; return S; }
 // ---- buildings and trees round the viewer, rebuilt as the train travels
 /* The surroundings follow the train, but nothing the viewer can see may change while they do. So: the next stretch is
@@ -1678,18 +1726,18 @@ function w3dWaterMat(){ if(w3d.watM) return w3d.watM; const T=w3d.T, N=128, c=do
 function w3dOn(L,f,dir){ const P=L._p3; if(!P||P.pts.length<2){ const g=trainAt(L,0); return {x:g.x,y:g.y,hx:1,hy:0}; } const len=P.cum[P.cum.length-1], u=clamp(f,0,1)*len, i=Math.max(1,trainSeg(P.cum,u)), q=(u-P.cum[i-1])/((P.cum[i]-P.cum[i-1])||1), a=P.pts[i-1], b=P.pts[i];
   const hx=(b[0]-a[0])*(dir||1), hy=(b[1]-a[1])*(dir||1), hl=Math.hypot(hx,hy)||1; return {x:lerp(a[0],b[0],q),y:lerp(a[1],b[1],q),hx:hx/hl,hy:hy/hl}; }
 // the other trains in 3D: same timetable-free shuttle as the map, at the calm viewing pace
-function w3dTrainPos(tr,k){ const lp=tr.L.loop, P=tr.L._p3, S=w3dSched(tr.L,lp&&k%2===1), len=P.cum[P.cum.length-1]; if(!S.legs.length){ const p=polyAt(P.pts,P.cum,0), h=polyHead(P.pts,P.cum,0); return {x:p[0],y:p[1],hx:h[0],hy:h[1],f:0,dir:1,u:0}; }
-  const tt=(((w3d.tt||0)+(lp?(k>>1)*S.T/((tr.n+1)>>1):k*S.T/tr.n))%S.T+S.T)%S.T; let lg=S.legs[S.legs.length-1]; for(const l of S.legs) if(tt<l.t0+l.run+l.dw){ lg=l; break; }
-  const dir=lg.u1>=lg.u0?1:-1, r=tt-lg.t0, u=r<lg.run?lg.u0+dir*runAt(lg.d,S.v,S.a,r)[0]:lg.u1, uu=lp?((u%len)+len)%len:clamp(u,0,len), p=polyAt(P.pts,P.cum,uu), h=polyHead(P.pts,P.cum,uu,0.15);      /* (standing at the far end is not standing at the start: only a ring comes round) */
-  return {x:p[0],y:p[1],hx:h[0]*dir,hy:h[1]*dir,f:uu/len,dir,u:uu}; }
+function w3dTrainPos(tr,k){ const lp=tr.L.loop, P=tr.L._p3, S=w3dSched(tr.L,lp&&k%2===1), len=P.cum[P.cum.length-1]; if(!S.legs.length){ const p=polyAt(P.pts,P.cum,0), h=polyHead(P.pts,P.cum,0); return {x:p[0],y:p[1],hx:h[0],hy:h[1],f:0,dir:1,u:0,o:0}; }
+  const sv=P.sv, tt=(((w3d.tt||0)+(sv?-sv.off-k*sv.gap:lp?(k>>1)*S.T/((tr.n+1)>>1):k*S.T/tr.n))%S.T+S.T)%S.T; let lg=S.legs[S.legs.length-1]; for(const l of S.legs) if(tt<l.t0+l.run+l.dw){ lg=l; break; }
+  const r=tt-lg.t0, way=lg.u1>=lg.u0?1:-1, dir=lg.turn&&r>lg.run+lg.dw/2?-way:way, u=r<lg.run?lg.u0+way*runAt(lg.d,S.v,S.a,r)[0]:lg.u1, uu=lp?((u%len)+len)%len:clamp(u,0,len), p=polyAt(P.pts,P.cum,uu), h=polyHead(P.pts,P.cum,uu,0.15);      /* (standing at the far end is not standing at the start: only a ring comes round) */
+  const st=r-lg.run, hf=lg.turn?lg.dw/2:lg.dw, sh=st>hf?st-hf:st; return {x:p[0],y:p[1],hx:h[0]*dir,hy:h[1]*dir,f:uu/len,dir,u:uu,o:st>0?pdOpen(sh,hf-sh):0}; }      /* o: how far open its doors are */
 // the cars of one train, each set on the track at its own place and heading, so the train bends through curves and ramps
 function w3dSetCars(mesh,base,L,u,dir){ const rel=w3dRel(mesh), off=(dir<0?-1:1)*W3D_TO*DRIVE; const T=w3d.T, P=L._p3, len=P.cum[P.cum.length-1], M=w3dSetCars.M||(w3dSetCars.M=new T.Matrix4()), Q=w3dSetCars.Q||(w3dSetCars.Q=new T.Quaternion()), V=w3dSetCars.V||(w3dSetCars.V=new T.Vector3()), Sc=w3dSetCars.S||(w3dSetCars.S=new T.Vector3(1,1,1)), E=w3dSetCars.E||(w3dSetCars.E=new T.Euler(0,0,0,'YZX'));
-  for(let c=0;c<W3D_CARS;c++){ let uc=u+(c-(W3D_CARS-1)/2)*(W3D_CAR+W3D_GAP); uc=L.loop?((uc%len)+len)%len:clamp(uc,0,len);
-    const p=polyAt(P.pts,P.cum,uc), h=polyHead(P.pts,P.cum,uc,0.05), y=w3dHAt(P,uc), sl=(w3dHAt(P,Math.min(len,uc+0.05))-w3dHAt(P,Math.max(0,uc-0.05)))/0.1;
+  for(let c=0;c<W3D_CARS;c++){ let uc=u+(c-(W3D_CARS-1)/2)*(W3D_CAR+W3D_GAP); const uo=uc; uc=L.loop?((uc%len)+len)%len:clamp(uc,0,len);      /* (where a line ends the train stands half beyond the end of its path, on the last of the track) */
+    const p=L.loop?polyAt(P.pts,P.cum,uc):tkAt(P,uo), h=polyHead(P.pts,P.cum,uc,0.05), y=w3dHAt(P,uc), sl=(w3dHAt(P,Math.min(len,uc+0.05))-w3dHAt(P,Math.max(0,uc-0.05)))/0.1;
     E.set(0,-Math.atan2(h[1],h[0]),Math.atan(sl)); Q.setFromEuler(E); M.compose(V.set(p[0]-h[1]*off-rel[0],y,p[1]+h[0]*off-rel[1]),Q,Sc); mesh.setMatrixAt(base+c,M); } }
 function w3dTap(cx,cy){ const r=w3d.R.domElement.getBoundingClientRect(), T=w3d.T, v=new T.Vector3(); let best=null, bd=40;
   for(const tr of (w3d.trains||[])){ if(!tr.L._p3) continue; for(let k=0;k<tr.n;k++){ const p=w3dTrainPos(tr,k); v.set(p.x,w3dHAt(tr.L._p3,p.u)+0.015,p.y).project(w3d.cam3); if(v.z>1) continue; const sx=(v.x+1)/2*r.width+r.left, sy=(1-v.y)/2*r.height+r.top, d=Math.hypot(sx-cx,sy-cy); if(d<bd){ bd=d; best={L:tr.L,p}; } } }
-  if(best){ const L=best.L, sc=stopCum(L), u=best.p.f*sc[sc.length-1]; let k0=0; if(best.p.dir>0){ for(let j=0;j<sc.length;j++) if(sc[j]<=u) k0=j; } else { k0=sc.length-1; for(let j=sc.length-1;j>=0;j--) if(sc[j]>=u) k0=j; }
+  if(best){ const L=best.L, sc=L._p3.sU||stopCum(L), u=L._p3.sU?best.p.u:best.p.f*sc[sc.length-1]; let k0=0; if(best.p.dir>0){ for(let j=0;j<sc.length;j++) if(sc[j]<=u) k0=j; } else { k0=sc.length-1; for(let j=sc.length-1;j>=0;j--) if(sc[j]>=u) k0=j; }
     const s=pickTrain(L,Math.min(k0,L.stops.length-1),best.p.dir); if(s){ watch.subj=s; watch.user=0; renderWatchBar(); } } }
   // the time of day: morning, noon, a long golden evening, night, dawn. Only the light changes, never what is there.
 /* Colours are shown as they are, and only what is brighter than the screen can show is eased towards white (the "neutral"
@@ -1702,7 +1750,7 @@ function w3dTone(T){ T.ShaderChunk.tonemapping_pars_fragment=T.ShaderChunk.tonem
 function w3dTod(dt){ w3d.tod=w3d.todFix!=null?w3d.todFix:((w3d.tod==null?0.12:w3d.tod)+dt/360)%1; const td=w3d.tod, n=td<0.55?0:td<0.68?smooth(td,0.55,0.68):td<0.9?1:1-smooth(td,0.9,0.98); W3D_NIGHT.value=n;
   const gold=smooth(td,0.51,0.59)*(1-smooth(td,0.6,0.68)), mix3=(a,b,f)=>a.map((v,i)=>lerp(v,b[i],f)), sc=mix3(mix3([1,0.97,0.92],[1,0.80,0.64],gold),[0.55,0.70,1],smooth(n,0.35,0.9)); w3d.sun.intensity=3.15*(1-n*0.89); w3d.sun.color.setRGB(...sc);
   w3d.hemi.intensity=0.42+0.25*gold-0.12*n; w3d.hemi.color.setRGB(...mix3(mix3([0.86,0.91,0.98],[0.82,0.76,1],gold),[0.30,0.42,0.78],n));
-  w3d.R.toneMappingExposure=W3D_EXP*(1-n*0.45); if(w3d.S.fog) w3d.S.fog.color.setRGB(0.87-n*0.79+gold*0.06,0.91-n*0.82-gold*0.04,0.94-n*0.77-gold*0.06); if(w3d.lampM) w3d.lampM.emissiveIntensity=n*3; if(w3d.poolM) w3d.poolM.opacity=smooth(n,0.35,0.9)*0.24; if(w3d.watM) w3d.watM.envMapIntensity=1.5*(1-n*0.8); }
+  w3d.R.toneMappingExposure=W3D_EXP*(1-n*0.45); if(w3d.stM) w3d.stM.GA.color.setScalar(0.78-0.3*n); if(w3d.S.fog) w3d.S.fog.color.setRGB(0.87-n*0.79+gold*0.06,0.91-n*0.82-gold*0.04,0.94-n*0.77-gold*0.06); if(w3d.lampM) w3d.lampM.emissiveIntensity=n*3; if(w3d.poolM) w3d.poolM.opacity=smooth(n,0.35,0.9)*0.24; if(w3d.watM) w3d.watM.envMapIntensity=1.5*(1-n*0.8); }
 function w3dFrame(dt){ w3d.runMs=0;
   if(!w3d.active||!w3d.ready) return; if(w3d.hold>0){ w3d.hold--; return; }      /* let the veil be painted first */
   if(w3d.veil&&!w3d.lj&&!w3d.gj&&w3d.local.length&&!w3d.forceCut){ w3dVeil(false); if(!w3d.ctlHint&&!watch.win){ w3d.ctlHint=true; toast(t(touchMode?'w3dCtlT':'w3dCtl')); } }      /* the city round the viewer is ready */
@@ -1727,17 +1775,17 @@ function w3dFrame(dt){ w3d.runMs=0;
   const nx=-hz*DRIVE, nz=hx*DRIVE; w3d.vp=[x,z]; w3dLocal(x,z);      /* towards the side of the line this train runs on: the right, or the left where traffic keeps left */
   /* Between two rides (changing trains, running through onto another line, the end of the trip) the train just ridden is
      still there, standing where it stopped, and when it runs through the viewer stays aboard. */
-  const aboard=!!P3&&(st.mode==='ride'||st.mode==='thru'), last=aboard||!st.prev||!st.prev.L._p3||!lineById(st.prev.L.id)?null:w3dRideU({mode:'ride',q:st.prev,L:st.prev.L,u:st.prev.stopU[st.prev.stopU.length-1]}), tq=aboard?{L:st.L,sg,u:u3}:last?{L:st.prev.L,sg:last.sg,u:last.u}:null;
+  const aboard=!!P3&&(st.mode==='ride'||st.mode==='thru'), last=aboard||!st.prev||!st.prev.L._p3||!lineById((st.prev.L.own||st.prev.L).id)?null:w3dRideU({mode:'ride',q:st.prev,L:st.prev.L,u:st.prev.stopU[st.prev.stopU.length-1]}), tq=aboard?{L:st.L,sg,u:u3}:last?{L:st.prev.L,sg:last.sg,u:last.u}:null;
   // the line's own timetable would put another train where the watched one is: that one is left out while it is near
-  const own=tq&&{...tq,key:watch.subj};
+  const own=tq&&{...tq,key:watch.subj,o:pdRide(st)};
   const yT=P3&&P3.Y?w3dHAt(P3,u3):TRK, inHill=!!(P3&&P3.hill&&P3.hill[clamp(trainSeg(P3.cum,u3),0,P3.hill.length-1)]), under=yT<-0.01, len3=P3?P3.cum[P3.cum.length-1]:0; if(aboard){ x+=nx*W3D_TO; z+=nz*W3D_TO; }
   const seat=watch.win, mine=w3d.myTrain;
   { const on=aboard?st.L.id:''; if(seat&&w3d.wasAb!=null&&w3d.wasAb!==on){ w3d.camPos=null; w3dBlink(); } w3d.wasAb=on; }      /* getting off or on: a cut, not a swing of the head */
-  if(mine){ mine.visible=!!tq&&!(seat&&aboard); if(mine.visible){ const tr=w3d.trains.find(o=>o.L===tq.L); if(tr&&mine.geometry!==tr.geo) mine.geometry=tr.geo; w3dSetCars(mine,0,tq.L,tq.u,tq.sg); mine.instanceMatrix.needsUpdate=true; } }
+  if(mine){ mine.visible=!!tq&&!(seat&&aboard); if(mine.visible){ const tr=w3d.trains.find(o=>o.L===tq.L); if(tr&&mine.geometry!==tr.geo) mine.geometry=tr.geo; w3dSetCars(mine,0,tq.L,tq.u,tq.sg); pdCars(mine,0,own.o*tq.sg*DRIVE); mine.instanceMatrix.needsUpdate=true; } }
   let cp, ct, kp, kt; const sw=st.speed?Math.sin(performance.now()/260)*0.00025:0;
-  if(watch.win===1&&aboard){ cp=[x+nx*0.0075+hx*0.01,yT+0.017+sw,z+nz*0.0075+hz*0.01]; ct=[x+nx*1+hx*0.22,yT+0.017-(under?0.02:0.13),z+nz*1+hz*0.22]; kp=kt=12; }   /* at the window: looking out and a little down, as you do from a viaduct */
+  if(watch.win===1&&aboard){ cp=[x+nx*0.0040+hx*0.01,yT+0.017+sw,z+nz*0.0040+hz*0.01]; ct=[x+nx*1+hx*0.22,yT+0.017-(under?0.02:0.13),z+nz*1+hz*0.22]; kp=kt=12; }   /* at the window: looking out and a little down, as you do from a viaduct */
   else if(watch.win===2&&aboard){ // in the driver's cab: at the very front of the first car, looking along the track as it bends
-    const wrap=v=>st.L.loop?((v%len3)+len3)%len3:clamp(v,0,len3), un=wrap(u3+sg*(W3D_CARS*W3D_CAR/2+(W3D_CARS-1)*W3D_GAP/2-0.012)), at=(uu,o)=>{ const p=polyAt(P3.pts,P3.cum,uu), h=polyHead(P3.pts,P3.cum,uu,0.05); return [p[0]-h[1]*sg*DRIVE*o,w3dHAt(P3,uu),p[1]+h[0]*sg*DRIVE*o,h[0]*sg,h[1]*sg]; };
+    const wrap=v=>st.L.loop?((v%len3)+len3)%len3:clamp(v,-TK_END,len3+TK_END), un=wrap(u3+sg*(W3D_CARS*W3D_CAR/2+(W3D_CARS-1)*W3D_GAP/2-0.012)), at=(uu,o)=>{ const p=st.L.loop?polyAt(P3.pts,P3.cum,uu):tkAt(P3,uu), h=polyHead(P3.pts,P3.cum,clamp(uu,0,len3),0.05); return [p[0]-h[1]*sg*DRIVE*o,w3dHAt(P3,uu),p[1]+h[0]*sg*DRIVE*o,h[0]*sg,h[1]*sg]; };
     const a=at(un,W3D_TO), b=at(wrap(un+sg*0.55),W3D_TO), far=0.55; let dx=b[0]-a[0], dz=b[2]-a[2]; if(dx*dx+dz*dz<0.02){ dx=a[3]*far; dz=a[4]*far; }
     cp=[a[0],a[1]+0.0185+sw,a[2]]; ct=[a[0]+dx,a[1]+0.006+(b[1]-a[1]),a[2]+dz]; kp=60; kt=14; }
   else if(seat){ cp=[x+nx*(DECK+0.02),yT+0.017,z+nz*(DECK+0.02)]; ct=[x-nx*1+hx*0.35,yT+0.01,z-nz*1+hz*0.35]; kp=kt=6; }   // on the platform, facing the tracks
@@ -1805,7 +1853,7 @@ function w3dFrame(dt){ w3d.runMs=0;
   { const nr=watch.win===1?0.006:watch.win===2?0.008:seat?0.006:0.02, fv=watch.win===2?68:seat?84:60; if(w3d.cam3.near!==nr||w3d.cam3.fov!==fv){ w3d.cam3.near=nr; w3d.cam3.fov=fv; w3d.cam3.updateProjectionMatrix(); } }      /* the window seat looks out wide, as the eye does from a carriage */
   w3d.cam3.position.set(...w3d.camPos); w3d.cam3.lookAt(...w3d.camTgt); if(!seat&&w3d.cc&&w3d.cc.roll) w3d.cam3.rotateZ(-w3d.cc.roll); if(w3d.sky){ w3d.sky.position.copy(w3d.cam3.position); w3d.sky.material.uniforms.uT.value=performance.now()/1000; } if(w3d.watM) w3d.watM.userData.uT.value=performance.now()/1000%4000;
   // how strongly the underground shows through (see w3dRender): on while the watched train is below ground and seen from outside, fading in and out
-  { w3d.seeOn=!seat&&!!P3&&(inHill||(yT<0?true:yT>0.03?false:!!w3d.seeOn)); w3d.seeW=clamp((w3d.seeW||0)+(w3d.seeOn?1:-1)*dt*2.5,0,1); w3d.seeAt=P3?[x,yT,z,u3,sg,P3,len3]:null; }
+  { w3d.seeOn=!seat&&!!P3&&(inHill||(yT<0?true:yT>0.03?false:!!w3d.seeOn)); w3d.seeW=seat?0:clamp((w3d.seeW||0)+(w3d.seeOn?1:-1)*dt*2.5,0,1); w3d.seeAt=P3?[x,yT,z,u3,sg,P3,len3]:null; }
   w3dTod(dt);
   w3dSunAt(x+nx*0.6+hx*0.3,z+nz*0.6+hz*0.3);
   // the picture stays as the settings put it (sharpness, frame rate, shadows every frame): nothing is turned down on the fly

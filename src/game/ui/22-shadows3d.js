@@ -6,14 +6,16 @@
    The map lies where the sun was last put (w3dSunAt): it is moved in steps of whole texels, so no edge crawls. */
 const SHC_STEP=0.55;
 function w3dMovers(){ const L=[w3d.myTrain,w3d.cars&&w3d.cars.m,w3d.railT&&w3d.railT.m,w3d.apmM]; for(const tr of (w3d.trains||[])) L.push(tr.m,tr.f); return L.filter(Boolean); }
-function w3dShadowKey(){ const r=w3d.reveal, g=w3d.grow; return [w3d.S.children.length,w3d.nearAt,w3d.local&&w3d.local[0],w3d.wood,r?r.kids.length>>4:-1,g?Math.floor(g.t*3):-1,w3d.look?Math.random():0,!!w3d.down,w3d.sig]; }
+// all that stands still and throws a shadow, as one number (the rails, platforms and boards laid afresh round the viewer every few metres throw none)
+function w3dStill(move){ let h=0; for(const o of w3d.S.children) if(o.visible&&(o.castShadow||o.isGroup)&&!move.has(o)) h=(h*31+o.id)|0; return h; }
+function w3dShadowKey(move){ const r=w3d.reveal, g=w3d.grow; return [w3dStill(move),w3d.local&&w3d.local[0],w3d.wood,r?r.kids.length>>4:-1,g?Math.floor(g.t*3):-1,w3d.look?Math.random():0,!!w3d.down,w3d.sig]; }
 function w3dShadows(R){ const SM=R.shadowMap, orig=SM.render.bind(SM), A=w3d.shc={still:null,live:null,key:[],at:null}, group=L=>{ const g=new w3d.T.Group(); g.layers.mask=-1; g.children=L; return g; };
-  SM.render=(lights,scene,cam)=>{ if(!lights.length||(!SM.autoUpdate&&!SM.needsUpdate)) return; const T=w3d.T, sun=w3d.sun, sh=sun.shadow, gl=R.getContext(), mv=w3dMovers();
+  SM.render=(lights,scene,cam)=>{ if(!lights.length||(!SM.autoUpdate&&!SM.needsUpdate)) return; const T=w3d.T, sun=w3d.sun, sh=sun.shadow, gl=R.getContext(), mv=w3dMovers(), move=new Set(mv);
     if(sh.map!==A.live){ if(A.still) A.still.dispose(); A.still=null; A.live=sh.map; }      /* another size was chosen in the settings */
     if(!w3d.depM) w3d.depM=[0,1,2].map(()=>{ const m=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}); Object.defineProperty(m,'map',{get:()=>null,set(){}}); return m; });      /* one plain material for each kind of mesh (sharing one between kinds made the renderer look its program up again at every change) */
     const dep=o=>{ if(!o._dp){ o._dp=true; o.customDepthMaterial=w3d.depM[o.isInstancedMesh?(o.instanceColor?2:1):0]; } return o; };
-    const key=w3dShadowKey(), p=sun.position, moved=!A.at||A.at[0]!==p.x||A.at[1]!==p.y||A.at[2]!==p.z;
-    if(!A.still||moved||key.length!==A.key.length||key.some((v,i)=>v!==A.key[i])){ A.key=key; A.at=[p.x,p.y,p.z]; const move=new Set(mv), L=[], c=new T.Vector3(), tg=sun.target.position, d=new T.Vector3().subVectors(tg,p).normalize(), hl=Math.hypot(d.x,d.z), rx=-d.z/hl, rz=d.x/hl, ux=-rz*d.y, uy=rz*d.x-rx*d.z, uz=rx*d.y;
+    const key=w3dShadowKey(move), p=sun.position, moved=!A.at||A.at[0]!==p.x||A.at[1]!==p.y||A.at[2]!==p.z;
+    if(!A.still||moved||key.length!==A.key.length||key.some((v,i)=>v!==A.key[i])){ A.key=key; A.at=[p.x,p.y,p.z]; const L=[], c=new T.Vector3(), tg=sun.target.position, d=new T.Vector3().subVectors(tg,p).normalize(), hl=Math.hypot(d.x,d.z), rx=-d.z/hl, rz=d.x/hl, ux=-rz*d.y, uy=rz*d.x-rx*d.z, uz=rx*d.y;
       const inSun=(x,y,z,r)=>{ x-=tg.x; y-=tg.y; z-=tg.z; return Math.abs(x*rx+z*rz)<W3D_SH+r&&Math.abs(x*ux+y*uy+z*uz)<W3D_SH+r; };
       const one=o=>{ if(!o.isMesh||!o.castShadow||!o.visible||move.has(o)) return; if(o.frustumCulled){ if(o.isInstancedMesh?!o.boundingSphere:!o.geometry.boundingSphere) (o.isInstancedMesh?o:o.geometry).computeBoundingSphere(); const b=o.isInstancedMesh?o.boundingSphere:o.geometry.boundingSphere; c.copy(b.center).applyMatrix4(o.matrixWorld); if(!inSun(c.x,c.y,c.z,b.radius*o.matrixWorld.getMaxScaleOnAxis())) return; } L.push(dep(o)); };
       for(const o of scene.children){ if(o.isGroup){ if(o.visible) o.children.forEach(one); } else one(o); }

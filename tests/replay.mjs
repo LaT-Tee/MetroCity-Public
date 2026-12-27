@@ -41,12 +41,15 @@ function api(S) {
     line: async (pts, loop) => { await page.evaluate(([pts]) => { const c = __mc.G.centers[0], q = pts.map(p => [c.x + p[0], c.y + p[1]]).filter(p => __mc.isLand(p[0], p[1])); if (q.length >= 2) __mc.dbg.lineVia(q) }, [pts]); await T.settle() },
     // the same by clicking, stop by stop, as a player does with the pen; closing on the first stop makes a loop
     clicks: async (pts, close) => { await page.evaluate(([pts, close]) => { const c = __mc.G.centers[0], o = __mc.dbg.op; o.tool('build'); o.finish(); let first = null; for (const p of pts) { const x = c.x + p[0], y = c.y + p[1]; if (!__mc.isLand(x, y)) continue; o.build(x, y); if (!first) first = [x, y] } if (close && first) o.build(first[0], first[1]); o.finish(); o.tool('pan') }, [pts, close]); await T.settle() },
+    // a branch, clicked out of stop k of line i (by number), through points given as offsets from that station
+    branch: async (i, k, pts) => { await page.evaluate(([i, k, pts]) => { const d = __mc.dbg, o = d.op, L = d.lines.slice().sort((a, b) => a.num - b.num || (a.br ? 1 : 0) - (b.br ? 1 : 0))[i], s = L && d.stations.find(q => q.id === L.stops[k]); if (!s) return; o.tool('build'); o.finish(); o.build(s.x, s.y); for (const p of pts) if (__mc.isLand(s.x + p[0], s.y + p[1])) o.build(s.x + p[0], s.y + p[1]); o.finish(); o.tool('pan') }, [i, k, pts]); await T.settle() },
     adopt: async () => { await ev(() => __mc.adoptTop()); await T.settle() },
     kind: async (i, k) => { await page.evaluate(([i, k]) => { const L = [...__mc.dbg.lines, ...__mc.dbg.parked].sort((a, b) => a.num - b.num)[i]; if (L) __mc.dbg.op.kind(L.id, k) }, [i, k]); await T.settle() },
     color: async (i, c) => { await page.evaluate(([i, c]) => { const L = __mc.dbg.lines[i]; if (L) __mc.dbg.op.color(L.id, c) }, [i, c]); await T.settle() },
     svc: async i => { await page.evaluate(i => { const L = __mc.dbg.lines[i]; if (L) __mc.cycleSvc(L) }, i); await T.settle() },
     del: async i => { await page.evaluate(i => { const b = document.querySelectorAll('#lineList .line-item [data-act="del"]')[i]; if (b) b.click() }, i); await T.settle() },
     erase: async k => { await page.evaluate(k => { const s = __mc.dbg.stations[k]; if (s) __mc.dbg.op.erase(s.x, s.y) }, k); await T.settle() },
+    eraseStop: async (i, k) => { await page.evaluate(([i, k]) => { const d = __mc.dbg, L = d.lines.slice().sort((a, b) => a.num - b.num || (a.br ? 1 : 0) - (b.br ? 1 : 0))[i], s = L && d.stations.find(q => q.id === L.stops[k]); if (s) d.op.erase(s.x, s.y) }, [i, k]); await T.settle() },
     eraseBusiest: async () => { await ev(() => { const cnt = new Map(); for (const L of __mc.dbg.lines) for (const id of L.stops) cnt.set(id, (cnt.get(id) || 0) + 1); let b = null; for (const s of __mc.dbg.stations) if (!b || (cnt.get(s.id) || 0) > (cnt.get(b.id) || 0)) b = s; if (b) __mc.dbg.op.erase(b.x, b.y) }); await T.settle() },
     undo: async () => { await page.click('#undoBtn'); await T.settle() }, redo: async () => { await page.click('#redoBtn'); await T.settle() },
     expand: async () => { await ev(() => __mc.dbg.expand()); await tick(600) },
@@ -84,12 +87,20 @@ const REPLAYS = {
     await T.check('built'); for (let y = 1; y <= 3; y++) { await T.months(12); await T.check('y' + y) }
   } },
   // the awkward things: deleting a line in service, removing the busiest station, suspending and reopening, undo and redo
-  edge: { seed: 11, geo: 'coast', run: async T => {
+  edge: { seed: 11, geo: 'coast', own: true, run: async T => {
     for (let i = 0; i < 5; i++) await T.line(ray(i * 0.63 + 0.2, 8, 5, 3)); await T.months(8); await T.check('five')
     await T.del(1); await T.months(2); await T.check('deleted')
     await T.eraseBusiest(); await T.erase(3); await T.months(2); await T.check('erased')
     await T.kind(0, 'off'); await T.months(3); await T.check('suspended'); await T.kind(0, 'rapid'); await T.months(3); await T.check('reopened')
     await T.undo(); await T.undo(); await T.check('undo2'); await T.redo(); await T.check('redo1'); await T.pause(true); await T.clicks(ray(2.6, 5, 6, 0)); await T.pause(false); await T.months(6); await T.check('end')
+  } },
+  // branches: drawn out of stations on the way, one from another branch, one from a ring; their line suspended and reopened, a junction taken away, saved and read back
+  branch: { seed: 35263, geo: 'coast', run: async T => {
+    for (let i = 0; i < 3; i++) await T.line(ray(i * 1.05 + 0.2, 8, 6, 2)); await T.branch(0, 3, [[-3, 9], [2, 18]]); await T.branch(0, 5, [[4, -8], [9, -16], [16, -22]]); await T.months(12); await T.check('two')
+    await T.branch(2, 2, [[8, 4], [16, 6]]); await T.line(ray(0, 9, 14, 1).map((p, i) => [13 * Math.cos(i * 0.7), 10 * Math.sin(i * 0.7)]), true); await T.months(8); await T.check('sub')
+    await T.kind(0, 'off'); await T.months(3); await T.check('suspended'); await T.undo(); await T.redo(); await T.kind(0, 'metro'); await T.color(0, '#aa3377'); await T.months(3); await T.check('reopened')
+    await T.eraseStop(0, 3); await T.months(3); await T.check('junction'); for (let i = 0; i < 3; i++) { await T.adopt(); await T.months(2) } await T.check('adopted')
+    await T.save(); await T.reload(); await T.speed(4); await T.months(6); await T.check('after')
   } },
   // a saved game read back and carried on
   load: { seed: 35263, geo: 'coast', run: async T => {
@@ -101,7 +112,8 @@ const REPLAYS = {
 mkdirSync(GOLD, { recursive: true })
 let bad = 0
 const one = async name => { const rp = REPLAYS[name], t0 = Date.now(), S = await open({ dist: distOf() })
-  try { await S.load(); await S.city(rp.seed, rp.geo); const T = api(S); await T.speed(4); await rp.run(T)
+  try { if (rp.own) await S.ctx.addInitScript(() => { try { localStorage.setItem('mc-branch', 'line') } catch (e) {} })      // what is drawn from a station becomes a line of its own, as it always did before there were branches
+    await S.load(); await S.city(rp.seed, rp.geo); const T = api(S); await T.speed(4); await rp.run(T)
     const res = { replay: name, seed: rp.seed, geo: rp.geo, checkpoints: T.out }, f = GOLD + name + '.json', secs = ((Date.now() - t0) / 1000).toFixed(0)
     if (S.errs.length) { bad++; console.log(`✗ ${name}: page errors`, S.errs.slice(0, 3)) }
     if (UPDATE || !existsSync(f)) { writeFileSync(f, JSON.stringify(res, null, 1) + '\n'); console.log(`• ${name}: golden written (${T.out.length} checkpoints, month ${T.out[T.out.length - 1].month}, ${secs} s)`); return }
