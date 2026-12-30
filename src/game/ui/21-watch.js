@@ -3,7 +3,7 @@
    when the train runs through onto another line), get off — then the seat of someone else; now and then you simply
    ride a train to the end of its line. The view is first person out of the window: in 3D on a computer, and as a
    drawn window under the moving map on phones. Trains move at a calm pace, about three times real speed. */
-const watch={on:false,subj:null,user:0,win:0,view:null,scroll:0};
+const watch={on:false,subj:null,user:0,win:0,view:null,scroll:0,flat:false,no3:0};      // flat: the player would rather have the map; no3: until when it is the map that opens, 3D having failed
 // a calm pace (cells a second; 1 cell = 150 m), with real braking into and pulling out of every station
 const W_SPD={ride:0.3,rapid:0.44}, W_ACC={ride:0.032,rapid:0.036}, W_DWELL=8, W_BOARD=4;
 // one run between two stops: accelerate, cruise, brake (or just accelerate and brake on a short hop)
@@ -14,12 +14,15 @@ function runAt(d,v,a,t){ const T=runTime(d,v,a), da=v*v/(2*a);
 // a point along a polyline, and a heading taken over a short chord so it turns smoothly through bends and stations
 function polyAt(P,cum,u){ u=clamp(u,0,cum[cum.length-1]); const i=Math.max(1,trainSeg(cum,u)), f=(u-cum[i-1])/((cum[i]-cum[i-1])||1); return [lerp(P[i-1][0],P[i][0],f),lerp(P[i-1][1],P[i][1],f)]; }
 function polyHead(P,cum,u,h){ const a=polyAt(P,cum,u-(h||0.12)), b=polyAt(P,cum,u+(h||0.12)), hx=b[0]-a[0], hy=b[1]-a[1], l=Math.hypot(hx,hy)||1; return [hx/l,hy/l]; }
-// 3D runs wherever WebGL 2 does: phones and tablets get the lighter profile (W3D_Q); it is best in landscape
-let gl2OK=null; function canWatch3D(){ if(gl2OK==null){ try{ gl2OK=!!document.createElement('canvas').getContext('webgl2'); }catch(e){ gl2OK=false; } } return gl2OK&&Math.min(vw,vh)>=300; }
+/* 3D is offered wherever the browser knows WebGL 2: phones and tablets get the lighter profile (W3D_Q); it is best in
+   landscape. Whether the browser will give it a picture just now is another matter, found out by asking, each time anew
+   (w3dStart): one whose graphics have failed says no for some minutes, or until it has been started again, and that to a
+   page freshly loaded as well. (Such a "no" was once kept, and the way into 3D taken off the bar with it.) */
+const canWatch3D=()=>!!window.WebGL2RenderingContext&&Math.min(vw,vh)>=300;
 function setWatch(on){
   if(on===watch.on) return; watch.on=on; document.body.classList.toggle('watching',on); $('#watchBtn').setAttribute('aria-pressed',on);
   if(on){ setTool('pan'); toast(t(touchMode?'watchOnT':'watchOn')); watch.prevCam={x:cam.x,y:cam.y,s:cam.s}; watch.subj=null; watch.user=0; $('#watchBar').hidden=false;
-    if(watch.view==null) watch.view=canWatch3D()?'3d':'2d'; if(!canWatch3D()) watch.view='2d';
+    watch.view=canWatch3D()&&!watch.flat&&performance.now()>=watch.no3?'3d':'2d';
     $('#w3d').hidden=!canWatch3D(); if(watch.view==='3d') w3dStart(); nextSubject(); }
   else { $('#watchBar').hidden=true; cvs.classList.remove('w-train','w-place'); $('#tip').hidden=true; w3dStop(); const p=watch.prevCam; if(p) camAnim={x0:cam.x,y0:cam.y,s0:cam.s,x1:p.x,y1:p.y,s1:p.s,t0:performance.now(),dur:700}; watch.subj=null; }
   renderWatchBar(); }
@@ -168,6 +171,9 @@ $('#watchBtn').addEventListener('click',()=>setWatch(!watch.on));
 $('#wExit').addEventListener('click',e=>{ e.stopPropagation(); setWatch(false); });
 $('#wNext').addEventListener('click',()=>{ watch.user=0; nextSubject(); });
 $('#wWin').addEventListener('click',()=>{ watch.win=(watch.win+1)%3; w3d.camPos=null; w3d.wasAb=null; if(w3d.active) w3dBlink(); renderWatchBar(); });
-$('#w3d').addEventListener('click',()=>{ if(watch.view==='3d'){ watch.view='2d'; w3dStop(); } else if(canWatch3D()){ watch.view='3d'; w3dStart(); } try{ localStorage.setItem('mc-watch-view',watch.view); }catch(e){} renderWatchBar(); });
-// watching opens in 3D wherever it can run; a choice of the flat map is kept only from the switch at the foot of the watch bar (an older key, written whatever the view was, is no longer read)
-try{ localStorage.removeItem('mc-view3d'); const v=localStorage.getItem('mc-watch-view'); if(v==='2d') watch.view='2d'; }catch(e){}
+/* Watching opens in 3D wherever it can run. The flat map is kept for the next visits only if it was chosen while there was
+   a 3D city to be seen: a press on the switch while it was still loading, or trying to come back, is no such choice. */
+$('#w3d').addEventListener('click',e=>{ const seen=w3d.ready&&!w3d.veil&&e.timeStamp>w3d.upAt; if(watch.view==='3d'){ watch.view='2d'; watch.flat=true; w3dStop(); } else if(canWatch3D()){ watch.view='3d'; watch.flat=false; watch.no3=0; w3dStart(); }
+  try{ if(!watch.flat) localStorage.removeItem('mc-watch-flat'); else if(seen) localStorage.setItem('mc-watch-flat','1'); }catch(e){} renderWatchBar(); });
+// (two older keys, written whatever the reason for the flat map was, are no longer read)
+try{ for(const k of ['mc-view3d','mc-watch-view']) localStorage.removeItem(k); watch.flat=localStorage.getItem('mc-watch-flat')==='1'; }catch(e){}

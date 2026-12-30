@@ -61,11 +61,10 @@ function lineLevels(L){
   for(const p of (G.projects||[])){ const q=projSite(p); fz.push([q.px,q.pz,2.0]); }
   // a station drawn beneath a terminal in 3D (see st3Moves) is underground there, with the track either side of it
   { const M=st3Moves(); for(const id of L.stops){ const m=M.get(id), st=m&&m[2]?stById(id):null; if(st) fz.push([st.x,st.y,2.2],[st.x+m[0],st.y+m[1],2.2]); } }
-  // Where two lines cross at a station they share, they are never both on viaducts at one level: the later of the two
-  // goes underground through the station (an elevated station over an underground one, joined by stairs and lifts),
-  // and comes up again beyond it where the ramp is clear of streets and the railway.
-  { const me=lines.indexOf(L), head=(M,id)=>{ const k=M.stops.indexOf(id), a=stById(M.stops[Math.max(0,k-1)]), b=stById(M.stops[Math.min(M.stops.length-1,k+1)]); if(!a||!b) return null; const dx=b.x-a.x, dy=b.y-a.y, l=Math.hypot(dx,dy); return l>1e-6?[dx/l,dy/l]:null; };
-    if(me>0) for(const O of lines.slice(0,me)){ if(O.stops.length<2||(L.br||O.br)&&lineKey(L)===lineKey(O)) continue; for(const id of L.stops){ if(!O.stops.includes(id)) continue; const h1=head(L,id), h2=head(O,id); if(!h1||!h2||Math.abs(h1[0]*h2[0]+h1[1]*h2[1])>0.9) continue; const st=stById(id); fz.push([st.x,st.y,2.2]); } } }      /* the plot, and room for the ramps either side to be underground by the time they reach it */
+  // Where lines cross at a station, they are never both on viaducts at one level: whatever crosses the first of them goes
+  // underground through the station (an elevated station over an underground one, joined by stairs and lifts), and
+  // comes up again beyond it where the ramp is clear of streets and the railway. (stPlan says which lines those are.)
+  const cx=stPlan(); for(const id of L.stops){ const m=cx.of(L,id); if(m&&m.ci) fz.push([m.st.x,m.st.y,2.2]); }      /* the plot, and room for the ramps either side to be underground by the time they reach it */
   const inFac=q=>{ for(const z of fz) if(Math.abs(q[0]-z[0])<z[2]&&Math.abs(q[1]-z[1])<z[2]&&(q[0]-z[0])**2+(q[1]-z[1])**2<z[2]*z[2]) return true; return false; }, forced=new Uint8Array(n);
   for(let i=0;i<n;i++){ const c=clamp(Math.round(pts[i][1]),0,H-1)*W+clamp(Math.round(pts[i][0]),0,W-1); forced[i]=inFac(pts[i])?1:0; ug[i]=forced[i]?1:G.water[c]?(i?ug[i-1]:0):G.D[c]>=UG_D?1:0; }
   const runs=()=>{ const r=[]; let a=0; for(let i=1;i<=n;i++) if(i===n||ug[i]!==ug[a]){ r.push([a,i-1,ug[a]]); a=i; } return r; };
@@ -73,9 +72,10 @@ function lineLevels(L){
   for(const [a,b,v] of runs()) if(v&&cum[b]-cum[a]<4){ let f=false; for(let i=a;i<=b;i++) if(forced[i]){ f=true; break; } if(!f) ug.fill(0,a,b+1); }
   // stations: level for the length of the platforms and a little more
   const sU=[0]; L.paths.forEach((q,i)=>sU.push(sU[i]+plen(q))); const at=u=>{ let lo=0, hi=n-1; while(lo<hi){ const m=(lo+hi)>>1; if(cum[m]<u) lo=m+1; else hi=m; } return lo; };
-  // (a branch sets out from its line's platforms, on its line's track: at the level the line has there, and a little longer)
-  const jq=L.br?brThru(L):null, JB=jq&&lineById(jq.b), jl=JB?lineLevels(JB):null;
-  sU.forEach((u,j)=>{ const jo=!j&&jl, k=at(u), v=jo?(levelDep(jl,jl.sU[JB.stops.indexOf(jq.st)])>0.5?1:0):ug[k], w=jo?2.2:1.6; for(let i=at(u-1.6);i<n&&cum[i]<=u+w;i++) ug[i]=v||forced[i]; });
+  // (a branch sets out from its line's platforms, on its line's track: at the level the line has there, and a little longer.
+  // And where lines go through a station side by side, all of them are at the level of the first)
+  const jq=L.br?brThru(L):null, JB=jq&&lineById(jq.b), deep=(M,id)=>{ const v=lineLevels(M); return levelDep(v,v.sU[M.stops.indexOf(id)])>0.5?1:0; };
+  sU.forEach((u,j)=>{ const jo=!j&&JB, k=at(u), m=cx.of(L,L.stops[j%L.stops.length]), v=jo?deep(JB,jq.st):m&&!m.ci&&m.lead!==m?deep(m.lead.L,m.lead.st.id):ug[k], w=jo?2.2:1.6; for(let i=at(u-1.6);i<n&&cum[i]<=u+w;i++) ug[i]=v||forced[i]; });
   const bd=[]; for(let i=1;i<n;i++) if(ug[i]!==ug[i-1]) bd.push((cum[i]+cum[i-1])/2);
   /* A ramp (from the viaduct down into the tunnel or up out of it) runs UG_RAMP either side of where the line changes level.
      It never lies across a street or the railway: the change is moved along the line, a little at a time either way, to
@@ -132,9 +132,11 @@ function activeLineCount(){ return lines.filter(l=>l.stops.length>=2&&!l.br).len
 // the number and the colour the next line gets: the lowest number free (a deleted line's is used again), its own colour or the first one free
 function freeLine(){ const all=[...lines,...parked], used=new Set(all.map(l=>l.num)), usedC=new Set(all.map(l=>l.ci)); let num=1; while(used.has(num)) num++; let ci=(num-1)%LINE_COLORS.length;
   if(usedC.has(ci)) for(let k=0;k<LINE_COLORS.length;k++) if(!usedC.has(k)){ ci=k; break; } return {num,ci}; }
+// a name for a new record that no other has
+function lineId(num){ let id; do id='L'+num+'_'+Math.floor(Math.random()*1e6).toString(36); while(lines.some(l=>l.id===id)||parked.some(l=>l.id===id)); return id; }
 function newLine(){
   const {num,ci}=freeLine(); nextLineNum=Math.max(nextLineNum,num+1);
-  const L={id:'L'+num+'_'+Math.floor(Math.random()*1e6).toString(36),num,ci,stops:[],paths:[],loop:false}; lines.push(L); lines.sort(lineOrd); return L;
+  const L={id:lineId(num),num,ci,stops:[],paths:[],loop:false}; lines.push(L); lines.sort(lineOrd); return L;
 }
 // stations from an older save (or left at the water's edge by a change of the map) are moved ashore, their lines with them
 function dryStations(){ if(!G||!G.h) return 0; let n=0; for(const st of stations){ if(waterSD(st.x,st.y)>=ST_DRY-0.05) continue; const d=dryNear(st.x,st.y,ST_DRY,8); if(!d) continue; const ox=st.x, oy=st.y; st.x=Math.round(d[0]*100)/100; st.y=Math.round(d[1]*100)/100; n++;

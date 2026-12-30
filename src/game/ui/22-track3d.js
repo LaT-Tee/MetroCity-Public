@@ -59,7 +59,7 @@ function w3dTrackTex(){ if(w3d.tkTex) return w3d.tkTex; const T=w3d.T, c=documen
   const conc=(x0,x1,base,joint)=>{ g.fillStyle=base; g.fillRect(x0-8,0,x1-x0+16,512); for(let i=0;i<500;i++){ g.fillStyle=R()<0.5?'rgba(255,255,255,.06)':'rgba(60,54,44,.06)'; g.fillRect(x0-8+R()*(x1-x0+16),R()*512,2+R()*14,1+R()*2); } for(let i=0;i<46;i++){ g.fillStyle='rgba(70,62,50,.10)'; g.fillRect(x0-8,R()*512,(x1-x0)*(0.4+R()*0.8),1+R()*3); }      /* streaks where the rain runs down */
     for(let y=0;y<512;y+=joint){ g.fillStyle='rgba(40,38,34,.55)'; g.fillRect(x0-8,y,x1-x0+16,2); g.fillStyle='rgba(255,255,255,.25)'; g.fillRect(x0-8,y+2,x1-x0+16,1); } };
   conc(648,696,'#c9c6be',64); conc(712,760,'#bdbab2',256);
-  const tx=new T.CanvasTexture(c); tx.wrapS=T.ClampToEdgeWrapping; tx.wrapT=T.RepeatWrapping; tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=W3D_LITE?4:8; return w3d.tkTex=tx; }
+  const tx=w3dOnce(new T.CanvasTexture(c)); tx.wrapS=T.ClampToEdgeWrapping; tx.wrapT=T.RepeatWrapping; tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=W3D_LITE?4:8; return w3d.tkTex=tx; }
 /* Light that finds its way under a roof: a station's canopy leaves everything beneath it in the sun's shadow, and by night
    it is the lamps under it that light the platform. A share of each surface's own colour, no lamp has to be reckoned with. */
 function w3dBounce(m,a,b,more){ const line=!!m.userData.kit; m.onBeforeCompile=sh=>{ sh.uniforms.uNight=W3D_NIGHT; sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform float uNight;').replace('#include <emissivemap_fragment>','#include <emissivemap_fragment>\n\ttotalEmissiveRadiance+=diffuseColor.rgb*mix('+a.toFixed(3)+','+b.toFixed(3)+',uNight)'+(line?'*(1.0+7.0*step(1.2,vColor.r))':'')+';'); if(line) w3dKitVs(sh); if(more) more(sh); }; m.customProgramCacheKey=()=>'bounce'+a+'|'+b+line+(more?more.toString().length+more.k:''); return m; }
@@ -149,7 +149,7 @@ function stTex(){ if(w3d.stTx) return w3d.stTx; const T=w3d.T, c=document.create
   at('stair',(w,h)=>{ for(let x=0;x<18;x++){ const f=1-x/18; g.fillStyle=`rgb(${Math.round(24+130*f)},${Math.round(24+127*f)},${Math.round(25+120*f)})`; g.fillRect(x*16,0,16,h); g.fillStyle=`rgba(232,197,71,${0.75*f})`; g.fillRect(x*16,0,2,h); g.fillStyle='rgba(0,0,0,.35)'; g.fillRect(x*16+13,0,3,h); } g.fillStyle='#8d9298'; g.fillRect(0,h/2-3,w,6); });
   at('exit',(w,h)=>{ g.fillStyle='#f0c419'; g.fillRect(0,0,w,h); g.fillStyle='#1a1a1a'; g.beginPath(); g.moveTo(14,24); g.lineTo(32,8); g.lineTo(32,18); g.lineTo(50,18); g.lineTo(50,30); g.lineTo(32,30); g.lineTo(32,40); g.fill(); for(let k=0;k<5;k++) g.fillRect(74+k*8,34-k*6,9,6+k*0.1); g.beginPath(); g.arc(88,12,4,0,7); g.fill(); g.font='700 26px sans-serif'; g.textBaseline='middle'; g.fillText('EXIT',124,25); });
   pdTex((k,f)=>at(k,(w,h)=>f(g,w,h)));
-  const tx=new T.CanvasTexture(c); tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=W3D_LITE?4:8; return w3d.stTx=tx; }
+  const tx=w3dOnce(new T.CanvasTexture(c)); tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=W3D_LITE?4:8; return w3d.stTx=tx; }
 /* One side of a platform fitted out. x runs along it, z away from the track (0 at the edge), y up from the track's level.
    kind: 'b' is what stands along the wall or the railing, left out on an island platform, 'f' all the rest. What lies at the
    far side of the platform is marked (F, see 22-gates3d). Lamps have a colour above one. */

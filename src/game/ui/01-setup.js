@@ -6,6 +6,12 @@ let stCache={v:-1}, drawEMA=8, frameN=0, lastInteract=0;
    or still being worked on (drawBusy) and what it was a picture of (drawSig: everything the picture depends on that
    changes in steps); the next one is skipped while neither says otherwise. Once a second it is painted regardless. */
 let drawBusy=true, drawSig='', drawAt=0, drawDirty=0, heatVer=0;      // heatVer: counts repaintings of the heat maps
+/* What only pulses or crawls (the ring round a commission, the assistant's dashes, the ends of the line in hand) is no
+   reason to paint the whole map sixty times a second for as long as the game is paused and left alone: after four
+   seconds it holds still, just as it is, and goes on from there at the next touch. pulseT is the clock it goes by. */
+const mapIdle=()=>paused&&performance.now()-lastInteract>4000;
+let pulseOff=0, pulseAt=null;
+function pulseT(){ const n=performance.now(); if(mapIdle()) return pulseAt??(pulseAt=n-pulseOff); if(pulseAt!=null){ pulseOff=n-pulseAt; pulseAt=null; } return n-pulseOff; }
 let sceneLo=null, sceneUp=null, loKey='', upKey='', prevLoKey='', prevUpKey='', layerVer=0, jobs=[];
 let dpr=1, vw=0, vh=0, cam={x:W/2,y:H/2,s:4}, C={}, P2={}, heatCanvas=null, heatMode='pop', commuteCanvas=null, flashCanvas=null, flashAt=0, pendingImpact=null, focus=null, camAnim=null, suggKey='';
 let tool='pan', paused=false, speedMul=1, lastTs=0, trainT=0, growthAcc=0, baseJob=null;

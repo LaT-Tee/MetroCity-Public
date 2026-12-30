@@ -64,4 +64,4 @@ function lineEnds(L){ const n=L.stops.length; return !n||L.loop?[]:L.br&&n>1?[L.
 function brJoin(L,R){ const fam=[...brTied(R,lines)], on=id=>fam.some(M=>M.stops.includes(id)); if(L===R||R.br||L.loop) return false; if(!on(L.stops[0])){ if(!on(L.stops[L.stops.length-1])) return false; reverseLine(L); }
   for(const M of [...lines,...parked]) if(M.br===L.id) M.br=R.id; L.br=R.id; brCheck(); lines.sort(lineOrd); return true; }
 // a new record for a branch of R (its first stop, the junction, is put in by whoever draws it)
-function newBranch(R){ const L={id:'L'+R.num+'_'+Math.floor(Math.random()*1e6).toString(36),num:R.num,ci:R.ci,stops:[],paths:[],loop:false,br:R.id}; if(R.col) L.col=R.col; if(isRapid(R)){ L.kind='rapid'; L.svc=0; L.xs=null; } lines.push(L); lines.sort(lineOrd); return L; }
+function newBranch(R){ const L={id:lineId(R.num),num:R.num,ci:R.ci,stops:[],paths:[],loop:false,br:R.id}; if(R.col) L.col=R.col; if(isRapid(R)){ L.kind='rapid'; L.svc=0; L.xs=null; } lines.push(L); lines.sort(lineOrd); return L; }

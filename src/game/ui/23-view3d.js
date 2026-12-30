@@ -12,7 +12,7 @@ const W3D_CAR=0.12, W3D_GAP=0.006, W3D_CARS=5, W3D_DOORS=[-0.39,-0.13,0.13,0.39]
    card covers it, so nothing is seen half made and no frame seems to hang. It is painted before the heavy work starts
    (w3d.hold frames are skipped) and fades once everything near the viewer is in place. */
 function w3dVeil(on){ const box=$('#cv3d'); let v=box.querySelector('.w3d-veil'); if(!v){ v=document.createElement('div'); v.className='w3d-veil'; v.innerHTML='<div class="w3d-spin"></div><span></span>'; box.appendChild(v); }
-  v.querySelector('span').textContent=t('w3dLoading'); if(on){ v.classList.add('on'); w3d.veil=true; w3d.hold=2; } else { v.classList.remove('on'); w3d.veil=false; } }
+  v.querySelector('span').textContent=t('w3dLoading'); if(on){ v.classList.add('on'); w3d.veil=true; w3d.hold=2; } else { v.classList.remove('on'); w3d.veil=false; w3d.upAt=performance.now(); } }
 /* Phones get a lighter 3D city: fewer pixels, a smaller shadow map, the city drawn in detail over a shorter distance
    (the haze closes in to match), at 30 frames a second. Computers and tablets get the full picture at 60. The choice is
    made once, when the page opens, and then kept: the picture never changes by itself while it is being watched. */
@@ -23,26 +23,29 @@ const W3D_PRESET={low:{grain:-1,forms:0,det:0,pr:1,shadow:1024,R:15,RN:6,trees:1
   mid:{grain:0.6,forms:1,det:7,pr:1.25,shadow:1024,R:18,RN:7,trees:19,roads:19,feats:20,far:38,fog:17,boats:13,samples:0},
   high:{grain:1,forms:1,det:8.5,pr:1.5,shadow:2048,R:26,RN:11,trees:27,roads:27,feats:28,far:56,fog:24,boats:18,samples:2}};
 const W3D_Q={}, W3D_GRAIN={value:1}, W3D_FAR={value:56};      // W3D_GRAIN: what the ground is made of (w3dGrain): 1 everywhere, 0.6 on the open ground close by only (it is paid for by the pixel, which is what a phone has least to spare of), -1 not at all
-function w3dQApply(){ Object.assign(W3D_Q,W3D_PRESET[qLimit(SET.quality==='auto'?(W3D_LITE?'mid':'high'):SET.quality)]); W3D_GRAIN.value=W3D_Q.grain; W3D_FAR.value=W3D_Q.far; W3D_Q.fps=SET.fps==='auto'?(W3D_LITE?30:60):+SET.fps; }
+function w3dQApply(){ Object.assign(W3D_Q,W3D_PRESET[qLimit(SET.quality==='auto'?(W3D_LITE?'mid':'high'):SET.quality)]); W3D_Q.px=qCap?0.5:1;      /* (the graphics have failed here lately: the two biggest pictures, the ground far off and the station names, are painted at half their size, a quarter of the memory) */ W3D_GRAIN.value=W3D_Q.grain; W3D_FAR.value=W3D_Q.far; W3D_Q.fps=SET.fps==='auto'?(W3D_LITE?30:60):+SET.fps; }
 w3dQApply();
 // a setting changed: the picture follows at once; a change of draw distance rebuilds the surroundings behind the veil
-function w3dSettings(){ const o={R:W3D_Q.R,far:W3D_Q.far,shadow:W3D_Q.shadow}; w3dQApply(); if(!w3d.ready) return; const R=w3d.R;
+function w3dSettings(){ const o={R:W3D_Q.R,far:W3D_Q.far,px:W3D_Q.px,shadow:W3D_Q.shadow}; w3dQApply(); if(!w3d.ready) return; const R=w3d.R;
   w3d.prMax=Math.min(dpr,W3D_Q.pr); w3d.pr=w3d.prMax; R.setPixelRatio(w3d.pr); w3d.fps=W3D_Q.fps; w3d.beat=0;
   w3d.sun.castShadow=SET.shadows!=='off'; if(o.shadow!==W3D_Q.shadow){ w3d.sun.shadow.mapSize.set(W3D_Q.shadow,W3D_Q.shadow); if(w3d.sun.shadow.map){ w3d.sun.shadow.map.dispose(); w3d.sun.shadow.map=null; } }
   if(w3d.S.fog) w3d.S.fog.far=W3D_Q.fog;
-  if(o.R!==W3D_Q.R||o.far!==W3D_Q.far){ if(w3d.active) w3dVeil(true); w3d.forceCut=true; } }
+  if(o.R!==W3D_Q.R||o.far!==W3D_Q.far||o.px!==W3D_Q.px){ if(w3d.active) w3dVeil(true); w3d.forceCut=true; } }
 // what is built round the viewer stays where it was put: its matrices are worked out once, not every frame
 function w3dFreeze(g){ g.traverse(o=>{ if(o!==g){ o.updateMatrix(); o.matrixAutoUpdate=false; } }); g.updateMatrixWorld(true); g.matrixWorldAutoUpdate=false; }
 const W3D_LEASH=1.4;      // how far WASD may take the drone from where it would be (cells, about 200 m)
 function w3dUvReset(){ const k=w3d.uv&&w3d.uv.keys||new Set(); w3d.uv={yaw:0,pitch:0,zoom:1,off:[0,0],keys:k,t:0}; }
+// a canvas the browser has given a 3D picture on, or nothing where it will not just now. Asked before the renderer is, which tries three ways and complains of each
+function w3dCanvas(){ const cv=document.createElement('canvas'); try{ const g=cv.getContext('webgl2',{alpha:true,depth:true,stencil:true,antialias:true,premultipliedAlpha:true,preserveDrawingBuffer:false,powerPreference:'high-performance',failIfMajorPerformanceCaveat:false}); return g&&!g.isContextLost()?cv:null; }catch(e){ return null; } }
 async function w3dStart(){
-  w3d.active=true; const box=$('#cv3d'); box.hidden=false;
+  w3d.active=true; const box=$('#cv3d'); box.hidden=false; w3d.cutYear=Math.floor(months/12); w3d.pjSig=null;      /* (as at a cut, which is what comes next: the network would otherwise be built twice, for the year it was last seen in and for this one) */
   clearTimeout(w3d.idleT); clearTimeout(w3d.backT); liveMark('3d'); persistSoon();
   if(w3d.ready){ w3dVeil(true); w3d.forceCut=true; return; } if(w3d.loading) return; w3d.loading=true;
   box.innerHTML=''; w3dVeil(true);
   try{ w3d.T=await import('three'); }catch(e){ w3d.loading=false; w3dTo2D('w3dFail'); return; }
   w3d.loading=false; if(!w3d.active){ box.hidden=true; return; }
-  const T=w3d.T; w3dPrecise(T); w3dTone(T); let R; try{ R=new T.WebGLRenderer({antialias:true,stencil:true,powerPreference:'high-performance'}); }catch(e){ w3dTo2D('w3dFail'); return; }
+  const T=w3d.T, cv=w3dCanvas(); if(!cv){ w3dTo2D('w3dOff'); return; }
+  w3dPrecise(T); w3dTone(T); let R; try{ R=new T.WebGLRenderer({canvas:cv,antialias:true,stencil:true,powerPreference:'high-performance'}); }catch(e){ console.warn(e); w3dTo2D('w3dFail'); return; }
   R.domElement.addEventListener('webglcontextlost',e=>{ e.preventDefault(); if(w3d.R===R) w3dCrash(); });      /* the graphics card dropped the view: it is built again (33-recover) */
   w3d.prMax=Math.min(dpr,W3D_Q.pr); w3d.pr=w3d.prMax; w3d.fps=W3D_Q.fps; R.setPixelRatio(w3d.pr); R.outputColorSpace=T.SRGBColorSpace;
   R.toneMapping=T.CustomToneMapping; R.toneMappingExposure=W3D_EXP; R.shadowMap.enabled=true; R.shadowMap.type=T.PCFSoftShadowMap;
@@ -96,6 +99,8 @@ function w3dRibbon(pts,hw,y0,th,laid){ const T=w3d.T, n=pts.length, pos=[], idx=
   if(laid) g.setIndex(idx.filter((v,k)=>k%24<18));      // (something laid on something else, such as a rail: its underside is never seen, so it is left out once the shading is worked out)
   return g; }
 const w3dShared=tx=>!!tx&&['facadeTex','balconyTex','brickTex','ribbonTex','glassTex','dglassTex','shopTex','shedTex','houseTex','stoneTex','tileTex','concreteTex','curtainTex','louverTex','stockTex','panelTex'].some(k=>w3d[k]===tx);
+// a picture painted once: what it was painted on is let go as soon as the graphics card has it (the ground alone is some sixty canvases, 45 MB that a phone would have to hold twice)
+function w3dOnce(tx){ tx.onUpdate=()=>{ const c=tx.image; tx.onUpdate=null; c.width=c.height=0; }; return tx; }
 function w3dClear(list){ for(const m of list){ if(m.parent) m.parent.remove(m); m.traverse&&m.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material){ (Array.isArray(o.material)?o.material:[o.material]).forEach(mm=>{ if(mm.userData.keep) return; if(mm.map&&!w3dShared(mm.map)) mm.map.dispose(); if(mm.roughnessMap) mm.roughnessMap.dispose(); mm.dispose(); }); } }); } list.length=0; }
 // ---- background work: heavy rebuilds run as generators a few milliseconds per frame, so the view never stalls
 // inside a long loop of a generator: true once ~3 ms have gone since the last pause (then yield, then r())
@@ -440,7 +445,7 @@ function* w3dGroundGen(){ w3dTerrain();
   yield;
   const wc=dark?'#1c3550':'#4a86b4', wd=ROAD_W.map(w=>w-0.03), pave=dark?'#5d5f66':'#d9d6cf', asph=dark?'#2a2c31':'#5b5e66';
   // each tile paints its own piece (rivers, rail, streets) and is uploaded on its own frame
-  const out=[]; yield* w3dTiles(B[0]-0.5,B[1]-0.5,B[2]-B[0],B[3]-B[1],0,4,K,(g,x0,y0,w,h,k)=>{
+  const out=[]; yield* w3dTiles(B[0]-0.5,B[1]-0.5,B[2]-B[0],B[3]-B[1],0,4,K*W3D_Q.px,(g,x0,y0,w,h,k)=>{
       g.drawImage(c,(x0-(B[0]-0.5))*K,(y0-(B[1]-0.5))*K,w*K,h*K,0,0,g.canvas.width,g.canvas.height); g.setTransform(k,0,0,k,-x0*k,-y0*k); w3dRock(g,x0,y0,w,h); g.lineCap='round'; g.lineJoin='round';
       g.strokeStyle=wc; for(const r of (P2.rivers||[])){ g.lineWidth=Math.max(r.w,0.18); g.stroke(r.p); }
       if(P2.rail){ g.strokeStyle=dark?'#4a443e':'#9a8f84'; g.lineWidth=0.09; g.stroke(P2.rail); g.strokeStyle=dark?'#2a2a2a':'#5a5450'; g.lineWidth=0.012; g.setLineDash([0.02,0.02]); g.stroke(P2.rail); g.setLineDash([]); }
@@ -495,7 +500,7 @@ function w3dDip(x,z){ if(x<0||z<0||x>W-1||z>H-1) return W3D_BED; let d=(bilinear
 function* w3dTiles(x0,y0,w,h,y,n,ppc,paint,paintRough,mat,put){ const T=w3d.T, an=w3d.R.capabilities.getMaxAnisotropy();
   for(let j=0;j<n;j++) for(let i=0;i<n;i++){ const tx0=x0+w*i/n, ty0=y0+h*j/n, tw=w/n, th=h/n;
     const mk=(k,fn,srgb)=>{ const cv=document.createElement('canvas'); cv.width=Math.max(1,Math.round(tw*k)); cv.height=Math.max(1,Math.round(th*k)); const g=cv.getContext('2d'); g.imageSmoothingEnabled=true;
-      fn(g,tx0,ty0,tw,th,cv.width/tw); const tx=new T.CanvasTexture(cv); tx.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace; tx.anisotropy=an; w3d.R.initTexture(tx); return tx; };
+      fn(g,tx0,ty0,tw,th,cv.width/tw); const tx=new T.CanvasTexture(cv); tx.colorSpace=srgb?T.SRGBColorSpace:T.NoColorSpace; tx.anisotropy=an; w3d.R.initTexture(w3dOnce(tx)); return tx; };
     const tx=mk(ppc,paint,true), rt=paintRough?mk(ppc/2,paintRough,false):null;
     const loc=tw<20; let hilly=false, wet=false; for(let b=ty0;b<=ty0+th&&!hilly;b+=1) for(let a=tx0;a<=tx0+tw;a+=1) if(w3dHt(a,b)>1e-4){ hilly=true; break; }
     if(loc) for(let b=ty0;b<=ty0+th&&!wet;b+=0.5) for(let a=tx0;a<=tx0+tw;a+=0.5) if(waterSD(a,b)<0.3){ wet=true; break; }
@@ -593,7 +598,7 @@ function w3dEmpty(){ const l=w3d.trash; if(!l||!l.length) return; const t0=perfo
 
 // ---- everything that only changes with the network or the year
 function w3dBuild(){
-  const T=w3d.T, dark=w3dDark(), gs=G.stage+'|'+dark+'|'+G.seed, sig=netVersion+'|'+gs+'|'+(w3d.cutYear||0)+'|'+LANG+'|'+(bldFreeze&&w3d.pjSig!=null?w3d.pjSig:(w3d.pjSig=(G.projects||[]).map(p=>p.done?1:0).join('')+'|'+airTermKey()+'|'+(G.fac2||[]).length)); if(sig===w3d.sig) return; w3d.sig=sig; w3dClear(w3d.objs); w3dTextures();
+  const T=w3d.T, dark=w3dDark(), gs=G.stage+'|'+dark+'|'+G.seed+'|'+W3D_Q.px, sig=netVersion+'|'+gs+'|'+(w3d.cutYear||0)+'|'+LANG+'|'+(bldFreeze&&w3d.pjSig!=null?w3d.pjSig:(w3d.pjSig=(G.projects||[]).map(p=>p.done?1:0).join('')+'|'+airTermKey()+'|'+(G.fac2||[]).length)); if(sig===w3d.sig) return; w3d.sig=sig; w3dClear(w3d.objs); w3dTextures();
   if(gs!==w3d.gSig&&w3d.cars){ w3dTrash(w3d.cars.all); w3d.cars=null; }
   // the land only when the map itself changes (a new city, a bigger map, the theme); new streets are drawn in later, in the background
   if(gs!==w3d.gSig){ w3d.gSig=gs; if(w3d.gj) w3d.gj=null; w3d.gRn=G.rn?G.rn.ver:0; w3d.gAt=performance.now(); w3d.gj={it:w3dGroundGen(),tag:"ground"}; w3dRun(w3d.gj,Infinity); w3d.gj=null; w3d.bc=null; }
@@ -630,14 +635,15 @@ function w3dBuild(){
     w3d.sky=new T.Mesh(new T.SphereGeometry(55,32,16),sm); w3d.sky.renderOrder=1e6;      /* last of the solid things and as far off as can be, so its clouds are only worked out where nothing stands in front of them */ w3d.sky.frustumCulled=false; w3d.sky.userData.keepSky=true; }
   if(!w3d.sky.parent) w3d.S.add(w3d.sky);
   // lines that share a stretch run side by side, the way the map draws them
-  const groups=new Map(), kk=(a,b)=>a<b?a+'-'+b:b+'-'+a;
-  for(const L of lines){ ensurePaths(L); const n=L.stops.length; for(let i=0;i<segCount(L);i++){ const k=kk(L.stops[i],L.stops[(i+1)%n]); if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(L.id); } }
-  for(const L of lines){ if(L.stops.length<2) continue; let P=[]; const ns=L.stops.length;
-    for(let i=0;i<segCount(L);i++){ const a=L.stops[i], b=L.stops[(i+1)%ns], gq=groups.get(kk(a,b)); let off=(gq.indexOf(L.id)-(gq.length-1)/2)*(DECK*2+0.012); if(a>b) off=-off;
-      const p0=st3Bend(L.paths[i],a,b), pp=off?offsetPts(p0,off):p0; for(let j=P.length?1:0;j<pp.length;j++) P.push(pp[j]); }
+  const pl=stPlan(), groups=new Map(), kk=(a,b)=>a<b?a+'-'+b:b+'-'+a;
+  const parts=new Map(); for(const L of lines){ if(L.stops.length<2) continue; const v=[]; parts.set(L,v); for(let i=0;i<segCount(L);i++) for(const q of pl.cut(L,i,st3Way(L,i))){ const k=kk(q[0],q[1]); q.id=L.id; v.push(q); if(!groups.has(k)) groups.set(k,[]); groups.get(k).push(q); } }
+  for(const g of groups.values()) for(let i=1;i<g.length;i++) for(let j=0;j<i;j++) g[i][2]=sameWay(g[i][2],g[j][2]);
+  for(const L of lines){ if(L.stops.length<2) continue; let P=[], u=0; const eU=[0], eV=[];      /* (eU, eV: how far along it each stop is, and each station that it only runs past) */
+    for(const [a,b,p0,o] of parts.get(L)){ const gq=groups.get(kk(a,b)).map(q=>q.id), [o0,o1]=gq.length<2?[0,0]:stLane(L,a,b,gq).map(r=>(r-(gq.length-1)/2)*(DECK*2+0.012)*(a>b?-1:1)), pp=laneShift(p0,o0,o1);
+      for(let j=P.length?1:0;j<pp.length;j++){ const q=P[P.length-1]; if(q) u+=dist(q[0],q[1],pp[j][0],pp[j][1]); P.push(pp[j]); } if(o) eV.push({o,u}); else eU.push(u); }
     P=densify(P,0.4); const cum=[0]; for(let i=1;i<P.length;i++) cum.push(cum[i-1]+dist(P[i-1][0],P[i-1][1],P[i][0],P[i][1]));
     // the track's height all along: on the viaduct, down the ramp, in the tunnel
-    const lv=lineLevels(L), len=cum[cum.length-1]||1, Y=cum.map(u=>TRK+(UGY-TRK)*levelDep(lv,u/len*lv.len)); L._p3={pts:P,cum,Y,loop:!!L.loop}; }
+    const lv=lineLevels(L); let k=0; const Y=cum.map(u=>{ while(k<eU.length-2&&u>eU[k+1]) k++; return TRK+(UGY-TRK)*levelDep(lv,lerp(lv.sU[k],lv.sU[k+1],(u-eU[k])/((eU[k+1]-eU[k])||1))); }); L._p3={pts:P,cum,Y,eU,eV,loop:!!L.loop}; }
   for(const S of trainLines()) if(S.own&&S.own._p3) S.own._p3.jn=S;      /* a branch some of its line's trains run onto: at the junction it uses the line's platforms and track (22-junctions3d) */
   // viaducts: concrete deck and parapets, a band in the line colour, rails, piers, masts and overhead wires;
   // tunnels: a lit concrete tube; where the two meet, a portal
@@ -779,7 +785,7 @@ function w3dBuild(){
         B(Lp*0.82,0.0022,span+0.006,0,TRK+0.0405,mid,cano);                                    // canopy
         B(Lp*0.74,0.0006,Math.max(0.012,span*0.3),0,TRK+0.0418,mid,0x9fc3d9); for(let x=-Lp*0.4;x<=Lp*0.4+1e-6;x+=Lp*0.1) B(0.004,0.003,span+0.01,x,TRK+0.0422,mid,0xcfd4da); for(const e of [-1,1]) B(Lp*0.82,0.004,0.003,0,TRK+0.0405,mid+e*(span/2+0.003),lc);      // a skylight along its ridge, ribs across it, its edges in the line's colour
         // the concourse hangs under the deck, clear of whatever street runs below; stairs come down on the side that is not roadway
-        for(const sd of [-1,1]) signs.push({m:Gm.clone().multiply(new T.Matrix4().makeTranslation(0,TRK+0.0384+dy,(sd<0?lo-PW:hi+PW)+sd*0.0016)).multiply(new T.Matrix4().makeRotationY(sd>0?0:Math.PI)),w:0.13,h:0.0086,text:nm(st.name),c:lc});      // its name along both edges of the canopy
+        for(const sd of [-1,1]) signs.push({m:Gm.clone().multiply(new T.Matrix4().makeTranslation(0,TRK+0.0384+dy,(sd<0?lo-PW:hi+PW)+sd*0.0061)).multiply(new T.Matrix4().makeRotationY(sd>0?0:Math.PI)),w:0.13,h:0.0086,text:nm(st.name),c:lc});      // its name along both edges of the canopy, in front of the coloured edge (behind it, half of the name was hidden)
         if(g[0].y<0.062){ // close to the ground: steps up from a small entrance beside the platforms, no hall beneath
           const sOk=sd=>[-0.1,-0.05,0,0.05,0.1].every(e=>[0.005,0.022,0.04].every(o=>{ const x=cx+hx*e+nx*(mid+sd*(span/2+o)), y=cy+hy*e+ny*(mid+sd*(span/2+o)); return waterSD(x,y)>0.03&&!w3dOnRoad(x,y,0.01)&&railDist(x,y)>0.1; })), sd=[1,-1].find(sOk);
           if(sd){ const z=mid+sd*(span/2+0.022); S(0.09,0.02,0.03,0,0.01,z,0xe9e5de); S(0.096,0.003,0.036,0,0.0215,z,cano); S(0.05,0.012,0.0008,0,0.009,z+sd*0.0154,0x55697a); } }
@@ -794,22 +800,14 @@ function w3dBuild(){
             const twOk=(ex,z)=>{ for(const a of [-0.03,0,0.03]) for(const c of [-0.02,0,0.02]){ const x=cx+hx*(ex+a)+nx*(z+c), y=cy+hy*(ex+a)+ny*(z+c); if(w3dOnRoad(x,y,0.012)||waterSD(x,y)<0.03||railDist(x,y)<0.1) return false; } return true; }; let nT=0;
             for(const e of [-1,1]){ let got=null; for(const sd of [use[0]||1,-(use[0]||1)]){ for(const ax of [0.135,0.1,0.165,0.07]){ const ex=e*ax, z=mid+sd*(cw/2+0.011); if(twOk(ex,z)){ got=[ex,z,sd]; break; } } if(got) break; }
               if(!got) continue; const [ex,z,sd]=got; nT++; B(0.034,Hc,0.02,ex,Hc/2,z,wall); B(0.035,Hc*0.62,0.0204,ex,Hc*0.45,z,glass); B(0.036,0.0014,0.024,ex,0.0175,z+sd*0.002,cano); spots.push({x:cx+hx*ex+nx*z,y:cy+hy*ex+ny*z,hx,hy,len:0.036,half:0.012,h:Hc,g:1,cx:cxP}); } } }
-        spots.push({x:cx+nx*mid,y:cy+ny*mid,hx,hy,len:Lp+0.1,half:span/2+0.05,h:g[0].y+0.055,pf:1,cx:cxP}); plats.push({x:cx+nx*mid,y:cy+ny*mid,hx,hy,len:Lp,half:span/2,lv:g[0].y}); }
-      // an interchange where lines meet at an angle: one concourse building joining their platforms
-      // groups of one interchange above ground (this station and its neighbours in the complex) are joined by a covered bridge at the upper platforms' level, clear of every track
-      if(w3d.stShift) for(const L of lines){ const sh=w3d.stShift.get(L.id+'|'+st.id); if(!sh||!L._p3) continue; const P=L._p3, k=L.stops.indexOf(st.id), u=P.sU[k], y=w3dHAt(P,u), cxI=w3d.stCx&&w3d.stCx.get(st.id); if(!cxI||y<0.02) continue;
-        // the bridge runs beside this line's viaduct (never over its tracks), from the end of its platforms back to the crossing, at platform level
-        const u0=u-Math.sign(sh)*(W3D_PLAT/2-0.04), u1=u-sh, h=polyHead(P.pts,P.cum,u,0.3), nx=-h[1], ny=h[0], off=DECK+0.032, a=polyAt(P.pts,P.cum,u0), b=polyAt(P.pts,P.cum,u1);
-        let side=1; { const m=polyAt(P.pts,P.cum,(u0+u1)/2); if(w3dOnRoad(m[0]+nx*off,m[1]+ny*off,0)&&!w3dOnRoad(m[0]-nx*off,m[1]-ny*off,0)) side=-1; }
-        const ax=a[0]+nx*off*side, az=a[1]+ny*off*side, bx=b[0]+nx*off*side, bz=b[1]+ny*off*side, d=dist(ax,az,bx,bz); if(d<0.15) continue; const ang=Math.atan2(bz-az,bx-ax), Fm=new T.Matrix4().makeTranslation((ax+bx)/2,0,(az+bz)/2).multiply(new T.Matrix4().makeRotationY(-ang)), yb=y+TRK+0.002;
-        const Bq=(w,hh,d2,x,yy,z,c)=>{ const o=w3dBox(w,hh,d2,x,yy,z,c); o.m=Fm.clone().multiply(o.m); parts.push(o); }; Bq(d,0.003,0.03,0,yb,0,0xc9c6bf); for(const e of [-1,1]) Bq(d,0.016,0.0015,0,yb+0.0095,e*0.0145,0x9fb4c2); Bq(d,0.002,0.034,0,yb+0.0185,0,0xeeeeea); Bq(d,0.0012,0.0342,0,yb+0.0015,0,lineColor(L)); } }
+        spots.push({x:cx+nx*mid,y:cy+ny*mid,hx,hy,len:Lp+0.1,half:span/2+0.05,h:g[0].y+0.055,pf:1,cx:cxP}); plats.push({x:cx+nx*mid,y:cy+ny*mid,hx,hy,len:Lp,half:span/2,lv:g[0].y}); } }
     w3dPassages(hall,hallX,passQ);
-    // every name board in one mesh: the names are written onto one sheet, each board takes its strip of it
-    if(signs.length){ const slot=new Map(); for(const q of signs){ const k=q.text+q.c; if(!slot.has(k)) slot.set(k,slot.size); q.i=slot.get(k); } const drawn=new Set(), n=slot.size, rows=Math.ceil(n/2), cv=document.createElement('canvas'); cv.width=1024; cv.height=Math.min(4096,rows*64); const g=cv.getContext('2d'), pos=[], uv=[], V=new T.Vector3();
-      signs.forEach(q=>{ const i=q.i, cxp=(i%2)*512, cyp=Math.floor(i/2)*64; if(cyp+64>cv.height) return; if(!drawn.has(i)){ drawn.add(i); g.fillStyle='#f7f7f4'; g.fillRect(cxp,cyp,512,64); g.fillStyle=q.c; g.fillRect(cxp,cyp,512,9); g.fillRect(cxp,cyp+55,512,9); g.fillRect(cxp+10,cyp+16,34,32); g.fillStyle='#fff'; g.font='700 24px '+FONT(); g.textAlign='center'; g.textBaseline='middle'; g.fillText('M',cxp+27,cyp+33);
-        g.fillStyle='#1b2030'; let fs=34; g.font='700 '+fs+'px '+FONT(); while(fs>14&&g.measureText(q.text).width>440){ fs-=2; g.font='700 '+fs+'px '+FONT(); } g.fillText(q.text,cxp+278,cyp+33); }
-        const u0=cxp/1024, u1=(cxp+512)/1024, v1=1-cyp/cv.height, v0=1-(cyp+64)/cv.height, hw=q.w/2, hh=q.h/2; for(const [x,y,u,v] of [[-hw,-hh,u0,v0],[hw,-hh,u1,v0],[hw,hh,u1,v1],[-hw,-hh,u0,v0],[hw,hh,u1,v1],[-hw,hh,u0,v1]]){ V.set(x,y,0).applyMatrix4(q.m); pos.push(V.x,V.y,V.z); uv.push(u,v); } });
-      const tx=new T.CanvasTexture(cv); tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=8; const sg=new T.BufferGeometry(); sg.setAttribute('position',new T.Float32BufferAttribute(pos,3)); sg.setAttribute('uv',new T.Float32BufferAttribute(uv,2)); w3dAdd(new T.Mesh(sg,new T.MeshBasicMaterial({map:tx}))); }
+    // every name board in one mesh: the names are written onto one sheet, each board takes its strip of it. A big city has more names than two columns hold (128): they are then written smaller, in three columns or four (the platforms close to the viewer have boards of their own, see stBoards)
+    if(signs.length){ const slot=new Map(); for(const q of signs){ const k=q.text+q.c; if(!slot.has(k)) slot.set(k,slot.size); q.i=slot.get(k); } const drawn=new Set(), n=slot.size, [cn,sw,sh]=n<=128?[2,512,64]:n<=291?[3,340,42]:[4,256,32], z=sw/512, ph=Math.min(4096,Math.ceil(n/cn)*sh), px=W3D_Q.px, cv=document.createElement('canvas'); cv.width=1024*px; cv.height=ph*px; const g=cv.getContext('2d'), pos=[], uv=[], V=new T.Vector3();
+      signs.forEach(q=>{ const i=q.i, cxp=(i%cn)*sw, cyp=Math.floor(i/cn)*sh; if(cyp+sh>ph) return; if(!drawn.has(i)){ drawn.add(i); g.setTransform(z*px,0,0,z*px,cxp*px,cyp*px); g.fillStyle='#f7f7f4'; g.fillRect(0,0,512,64); g.fillStyle=q.c; g.fillRect(0,0,512,9); g.fillRect(0,55,512,9); g.fillRect(10,16,34,32); g.fillStyle='#fff'; g.font='700 24px '+FONT(); g.textAlign='center'; g.textBaseline='middle'; g.fillText('M',27,33);
+        g.fillStyle='#1b2030'; let fs=34; g.font='700 '+fs+'px '+FONT(); while(fs>14&&g.measureText(q.text).width>440){ fs-=2; g.font='700 '+fs+'px '+FONT(); } g.fillText(q.text,278,33); }
+        const u0=cxp/1024, u1=(cxp+sw)/1024, v1=1-cyp/ph, v0=1-(cyp+sh)/ph, hw=q.w/2, hh=q.h/2; for(const [x,y,u,v] of [[-hw,-hh,u0,v0],[hw,-hh,u1,v0],[hw,hh,u1,v1],[-hw,-hh,u0,v0],[hw,hh,u1,v1],[-hw,hh,u0,v1]]){ V.set(x,y,0).applyMatrix4(q.m); pos.push(V.x,V.y,V.z); uv.push(u,v); } });
+      const tx=w3dOnce(new T.CanvasTexture(cv)); tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=8; const sg=new T.BufferGeometry(); sg.setAttribute('position',new T.Float32BufferAttribute(pos,3)); sg.setAttribute('uv',new T.Float32BufferAttribute(uv,2)); w3dAdd(new T.Mesh(sg,new T.MeshBasicMaterial({map:tx}))); }
     for(const m of stB.meshes(true)) w3dAdd(m);
     w3d.stSpots=spots; if(parts.length){ const sm=new T.Mesh(w3dMerge(parts),w3dDetail(w3dBounce(new T.MeshStandardMaterial({vertexColors:true,roughness:0.6,metalness:0.05}),0.12,0.1))); sm.castShadow=true; sm.receiveShadow=true; w3dAddCut(sm); }
     if(uparts.length){ const m=new T.Mesh(w3dMerge(uparts),new T.MeshBasicMaterial({vertexColors:true,fog:false})); m.layers.enable(1); w3dAddCut(m,true); }
@@ -827,7 +825,7 @@ function w3dNear(L,x,y){ const P=L._p3?L._p3.pts:null; if(!P) return [x,y,0]; co
    rounded, as on a real line (not where a platform stands, nor over a road, whose clearance has been checked). */
 function w3dEase(P){ const n=P.pts.length, c=P.cum, Y=P.Y, st=new Uint8Array(n); let any=false; for(let i=1;i<n;i++) if(Math.abs(Y[i]-Y[i-1])>0.004){ st[i]=2; any=true; } if(!any) return; for(let i=1;i<n;i++) if(!st[i]&&((i>1&&st[i-1]===2)||(i<n-1&&st[i+1]===2))) st[i]=1;
   const O={pts:P.pts,cum:c,Y}, pts=[P.pts[0]], cum=[c[0]]; for(let i=1;i<n;i++){ const d=c[i]-c[i-1], m=st[i]?Math.max(1,Math.ceil(Math.max(d/0.05,Math.abs(Y[i]-Y[i-1])/0.01))):1; for(let k=1;k<=m;k++){ const f=k/m, a=O.pts[i-1], b=O.pts[i]; pts.push(k===m?b:[a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f]); cum.push(c[i-1]+d*f); } }
-  P.pts=pts; P.cum=cum; P.Y=cum.map((u,i)=>{ const y=w3dHAt(O,u); let k=1; for(const v of P.sU) k=Math.min(k,smooth(Math.abs(u-v),0.41,0.52)); if(k<=0||w3dOnRoad(pts[i][0],pts[i][1],0.02)) return y; let a=0; for(let j=-5;j<=5;j++) a+=w3dHAt(O,u+j*0.022); return y+(a/11-y)*k; }); }
+  P.pts=pts; P.cum=cum; P.Y=cum.map((u,i)=>{ const y=w3dHAt(O,u); let k=1; for(const v of P.sU) k=Math.min(k,smooth(Math.abs(u-v),0.41,0.52)); if(k<=0||w3dOnRoad(pts[i][0],pts[i][1],0.035)) return y; let a=0; for(let j=-5;j<=5;j++) a+=w3dHAt(O,u+j*0.022); return y+(a/11-y)*k; }); }
 function w3dHAt(P,u){ const c=P.cum, n=c.length; if(u<=0) return P.Y[0]; if(u>=c[n-1]) return P.Y[n-1]; const i=Math.max(1,trainSeg(c,u)), f=(u-c[i-1])/((c[i]-c[i-1])||1); return P.Y[i-1]+(P.Y[i]-P.Y[i-1])*f; }
 // the stretches (as distances along the path) where the track's height passes a test, e.g. above the street
 function w3dSpans(P,ok){ const o=[], n=P.pts.length; let a=null; for(let i=0;i<n;i++){ const v=ok(P.Y[i],i); if(v&&a==null) a=P.cum[Math.max(0,i-1)]; if(!v&&a!=null){ o.push([a,P.cum[i]]); a=null; } } if(a!=null) o.push([a,P.cum[n-1]]); return o.filter(q=>q[1]-q[0]>0.05); }
@@ -845,7 +843,7 @@ function w3dTunnelTex(){ if(w3d.tunTex) return; const T=w3d.T, c=document.create
   { const x=264, gr=g.createRadialGradient(x,72,10,x,72,230); gr.addColorStop(0,'rgba(255,236,190,.34)'); gr.addColorStop(0.35,'rgba(255,236,190,.13)'); gr.addColorStop(1,'rgba(255,236,190,0)'); g.fillStyle=gr; g.fillRect(x-240,0,480,310); g.fillStyle='#15171a'; g.fillRect(x-108,50,216,34); g.fillStyle='#fff5d6'; g.fillRect(x-100,56,200,20); }
   for(let k=0;k<6;k++){ g.fillStyle='#191b1f'; g.fillRect(40+k*171,214,7,74); }
   g.fillStyle='#2f8a55'; g.fillRect(744,206,62,34); g.fillStyle='#eafff2'; g.beginPath(); g.moveTo(752,223); g.lineTo(766,212); g.lineTo(766,234); g.fill(); g.fillRect(766,219,16,8); g.beginPath(); g.arc(793,215,4,0,7); g.fill(); g.fillRect(789,220,8,13);
-  const tx=new T.CanvasTexture(c); tx.wrapS=tx.wrapT=T.RepeatWrapping; tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=W3D_LITE?4:8; w3d.tunTex=tx; }
+  const tx=w3dOnce(new T.CanvasTexture(c)); tx.wrapS=tx.wrapT=T.RepeatWrapping; tx.colorSpace=T.SRGBColorSpace; tx.anisotropy=W3D_LITE?4:8; w3d.tunTex=tx; }
 // an open concrete trough: floor and two walls that rise a little above the street as parapets
 function w3dTrough(pc,hw,top){ const T=w3d.T, n=pc.length, pos=[], idx=[];
   for(let i=0;i<n;i++){ const a=pc[Math.max(0,i-1)], b=pc[Math.min(n-1,i+1)]; let dx=b[0]-a[0], dz=b[1]-a[1]; const l=Math.hypot(dx,dz)||1; dx/=l; dz/=l; const nx=-dz*hw, nz=dx*hw, x=pc[i][0], z=pc[i][1], y0=Math.min(pc[i][2]-0.002,top-0.002);
@@ -894,117 +892,130 @@ function w3dDeepSeg(hall,hallX,ax,az,bx,bz,y,lc){ const T=w3d.T, d=dist(ax,az,bx
     for(let x=-d/2+0.1;x<d/2-0.08;x+=0.24) for(const sd of [-1,1]) cb(hall,0.05,0.016,0.0006,x,y+0.016,sd*(W/2-0.0012),[0xd9534f,0x3f7fbf,0xe0a030,0x4f9e62][Math.round((x+sd)*7)&3]); } }
 function w3dShaft(hall,hallX,x,z,y0,y1){ const T=w3d.T, h=y1-y0; if(h<=0.01) return; const cb=(list,w,hh,d,dx,yy,dz,c)=>list.push(w3dBox(w,hh,d,x+dx,yy,z+dz,c));
   cb(hall,0.06,0.002,0.06,0,y0,0,0xd8d5ce); for(const e of [-1,1]){ cb(hallX,0.002,h,0.06,e*0.03,y0+h/2,0,0xcbc8c0); cb(hallX,0.06,h,0.002,0,y0+h/2,e*0.03,0xcbc8c0); } cb(hall,0.012,h*0.96,0.02,0,y0+h/2,0,0x8f98a3); }
-// how far a point of a path lies from a place on it (a loop closes: its end is its beginning)
-function w3dOff(P,v,u){ let d=P.cum[v]-u; if(P.loop){ const len=P.cum[P.cum.length-1]; if(d>len/2) d-=len; else if(d<-len/2) d+=len; } return d; }
+// from one place on a path to another (a loop closes: its end is its beginning, and the short way round it counts); from a place on it to one of its points
+function w3dGap(P,u,s){ let d=s-u; if(P.loop){ const len=P.cum[P.cum.length-1]; if(d>len/2) d-=len; else if(d<-len/2) d+=len; } return d; }
+function w3dOff(P,v,u){ return w3dGap(P,u,P.cum[v]); }
 // a path with points of its own at some places on it (none where it has one within 3 m)
-function w3dKnots(P,U){ const c=P.cum, E=0.02, W=U.filter(u=>u>E&&u<c[c.length-1]-E).sort((a,b)=>a-b), pts=[P.pts[0]], cum=[c[0]], Y=[P.Y[0]]; let q=0; for(let i=1;i<c.length;i++){ for(;q<W.length&&W[q]<c[i]+E;q++){ const u=W[q]; if(u>c[i]-E||u<cum[cum.length-1]+E) continue; const f=(u-c[i-1])/(c[i]-c[i-1]), a=P.pts[i-1], b=P.pts[i]; pts.push([lerp(a[0],b[0],f),lerp(a[1],b[1],f)]); cum.push(u); Y.push(lerp(P.Y[i-1],P.Y[i],f)); } pts.push(P.pts[i]); cum.push(c[i]); Y.push(P.Y[i]); } P.pts=pts; P.cum=cum; P.Y=Y; }
-function w3dStationPlan(){ const gap=DECK*2+0.012, gapS=gap+0.042; w3d.stShift=new Map();      /* at a station the lines of one direction stand further apart: there is an island platform between each pair */
+function w3dKnots(P,U,E=0.02){ const c=P.cum, W=U.filter(u=>u>E&&u<c[c.length-1]-E).sort((a,b)=>a-b), pts=[P.pts[0]], cum=[c[0]], Y=[P.Y[0]]; let q=0; for(let i=1;i<c.length;i++){ for(;q<W.length&&W[q]<c[i]+E;q++){ const u=W[q]; if(u>c[i]-E||u<cum[cum.length-1]+E) continue; const f=(u-c[i-1])/(c[i]-c[i-1]), a=P.pts[i-1], b=P.pts[i]; pts.push([lerp(a[0],b[0],f),lerp(a[1],b[1],f)]); cum.push(u); Y.push(lerp(P.Y[i-1],P.Y[i],f)); } pts.push(P.pts[i]); cum.push(c[i]); Y.push(P.Y[i]); } P.pts=pts; P.cum=cum; P.Y=Y; }
+function w3dStationPlan(){
   // the track is straight from one end of a platform to the other, and a little beyond: it has a point there to turn at
-  for(const L of lines) if(L.stops.length>=2&&L._p3&&L._p3.sU) w3dKnots(L._p3,L._p3.sU.flatMap(u=>[u-0.5,u+0.5]));
+  for(const L of lines) if(L.stops.length>=2&&L._p3&&L._p3.sU) w3dKnots(L._p3,L._p3.sU.concat(L._p3.eV.map(v=>v.u)).flatMap(u=>[u-0.5,u+0.5]));
   const way=(P,u)=>{ if(!P.loop) return polyHead(P.pts,P.cum,u,0.5); const len=P.cum[P.cum.length-1], a=polyAt(P.pts,P.cum,(u-0.5+len)%len), b=polyAt(P.pts,P.cum,(u+0.5)%len), l=dist(a[0],a[1],b[0],b[1])||1; return [(b[0]-a[0])/l,(b[1]-a[1])/l]; };
   // how far a station bends the track towards its platforms, on either side: not into those of the next one
-  const reach=(P,k)=>{ const s=P.sU, n=s.length, r=g=>clamp(g-0.53,0.6,1.9); return [r(k?s[k]-s[k-1]:P.loop?s[n-1]-s[n-2]:9),r(k+1<n?s[k+1]-s[k]:9)]; };
-  // stations of different lines that stand right next to each other are one complex: laid out together, so their platforms cannot overlap
-  const used=stations.filter(st=>lines.some(L=>L.stops.length>=2&&L._p3&&L._p3.sU&&L.stops.includes(st.id))), par=used.map((_,i)=>i), find=i=>{ while(par[i]!==i) i=par[i]=par[par[i]]; return i; };
-  const shares=(a,b)=>lines.some(L=>L.stops.includes(a.id)&&L.stops.includes(b.id));
-  for(let i=0;i<used.length;i++) for(let j=i+1;j<used.length;j++) if(dist(used[i].x,used[i].y,used[j].x,used[j].y)<1.25&&!shares(used[i],used[j])) par[find(i)]=find(j);
-  const comps=new Map(); used.forEach((st,i)=>{ const r=find(i); if(!comps.has(r)) comps.set(r,[]); comps.get(r).push(st); });
+  const reach=(P,k,q,u)=>{ const s=P.sU, n=s.length, r=k<0?[9,9]:[k?s[k]-s[k-1]:P.loop?s[n-1]-s[n-2]:9,k+1<n?s[k+1]-s[k]:9]; if(P.eV.length) for(const v of s.concat(P.eV.map(v=>v.u))){ const d=w3dGap(P,u,v); if(d<-1e-3) r[0]=Math.min(r[0],-d); else if(d>1e-3) r[1]=Math.min(r[1],d); } return r.map((g,j)=>clamp(Math.min(g-0.53,q.lim[j]),0.6,q.hold[j]?4.8:clamp(g/2,1.9,3.7))); };
+  // which stations are laid out together, and which of their lines lie side by side, in what order: see stPlan (how high each of them is: w3dLevelPlan)
   w3d.stCx=new Map(); let ck=0;
-  for(const sts of comps.values()){ const here=[], cx=sts.reduce((a,q)=>a+q.x,0)/sts.length, cy=sts.reduce((a,q)=>a+q.y,0)/sts.length, nL=new Set(lines.filter(L=>L.stops.length>=2&&sts.some(q=>L.stops.includes(q.id))).map(lineKey)).size; ck++; for(const q of sts) w3d.stCx.set(q.id,{k:'c'+ck,n:nL,x:cx,y:cy});
-    for(const st of sts) for(const L of lines){ if(L.stops.length<2||!L._p3||!L._p3.sU) continue; const k=L.stops.indexOf(st.id); if(k<0||!k&&L._p3.jn) continue; const P=L._p3, u=P.sU[k]; here.push({P,u,h:way(P,u),p:polyAt(P.pts,P.cum,u),r:reach(P,k)}); }
-    if(!here.length) continue; const cl=[];
-    for(const o of here){ const c=cl.find(c=>Math.abs(c.ax[0]*o.h[0]+c.ax[1]*o.h[1])>0.72); if(c) c.m.push(o); else cl.push({ax:o.h.slice(),m:[o]}); }
-    cl.sort((a,b)=>b.m.length-a.m.length); const under=w3dHAt(here[0].P,here[0].u)<0;
-    /* Lines that cross here in another direction are a level apart, and above ground their platforms do not stand over one
-       another either: the second group stops just past the crossing, clear of the first group's platforms, and a covered
-       bridge joins the two (as at a big Japanese interchange, where one line's platforms lie beside the other's). */
-    const halfMain=cl.length?(cl[0].m.length*gapS)/2+0.12:0.2;
-    cl.forEach((c,ci)=>{ const ax=c.ax, n=[-ax[1],ax[0]], dY0=ci*(under?-0.066:0.07), sh=0;
-      c.m.forEach(o=>{ o.lat=(o.p[0]-cx)*n[0]+(o.p[1]-cy)*n[1]; }); c.m.sort((a,b)=>a.lat-b.lat);
-      c.m.forEach((o,i)=>{ const want=c.m.length>1?(i-(c.m.length-1)/2)*gapS:o.lat, P=o.P, len=P.cum[P.cum.length-1];
-        let du0=0; if(sh){ const sg=o.u+sh<len-0.6?1:-1; du0=sg*sh; if(o.u+du0<0.6||o.u+du0>len-0.6) du0=0; if(du0){ const L=lines.find(l=>l._p3===P), st=sts.find(q=>L&&L.stops.includes(q.id)); if(L&&st) w3d.stShift.set(L.id+'|'+st.id,du0); } }
-        // above ground, a line crossing the main ones goes underground through the station: one station, its platforms on two levels,
-        // the crossing line's beneath the others' (a level deeper again for a third direction)
-        const yNow=w3dHAt(P,o.u), dY=ci&&!under?(UGY-0.07*(ci-1))-yNow:dY0, ease=ci&&!under?4.6:3.6;
-        /* Where the line comes in at an angle to its platforms, its points are set out along them by their distance on the
-           way (their shadow on the platforms' line, as elsewhere, would be shorter than the platforms, and in a hairpin
-           nothing at all), and from the end of the platforms one curve leads over into the line as it was. */
-        const t0=(o.p[0]-cx)*ax[0]+(o.p[1]-cy)*ax[1], sg=o.h[0]*ax[0]+o.h[1]*ax[1]<0?-1:1, on=t=>[cx+ax[0]*t+n[0]*want,cy+ax[1]*t+n[1]*want], at=u=>polyAt(P.pts,P.cum,P.loop?(u%len+len)%len:u);
-        const turn=[-1,1].map((e,j)=>{ const R=o.r[j], u=o.u+e*0.5; if(!P.loop&&(u<0||u>len)) return null; const q=at(u); if((((q[0]-cx)*ax[0]+(q[1]-cy)*ax[1])-t0)*sg*e>=0.485) return null;
-          const A=on(t0+sg*e*0.5), B=at(o.u+e*R), a=at(o.u+e*(R-0.06)), b=at(o.u+e*(R+0.06)), hl=dist(a[0],a[1],b[0],b[1])||1, hb=[(b[0]-a[0])/hl,(b[1]-a[1])/hl], ha=[ax[0]*sg*e,ax[1]*sg*e];
-          // (as round as it can be: Hobby's rule for how far a curve goes on in the direction it sets out in)
-          const cd=dist(A[0],A[1],B[0],B[1])||1, cx1=(B[0]-A[0])/cd, cy1=(B[1]-A[1])/cd, c0=cx1*ha[0]+cy1*ha[1], s0=cx1*ha[1]-cy1*ha[0], c1=cx1*hb[0]+cy1*hb[1], s1=cy1*hb[0]-cx1*hb[1], al=Math.SQRT2*(s0-s1/16)*(s1-s0/16)*(c0-c1), ma=cd*clamp((2+al)/Math.max(0.1,1+0.618*c0+0.382*c1),0.5,2.6), mb=cd*clamp((2-al)/Math.max(0.1,1+0.618*c1+0.382*c0),0.5,2.6);
-          return s=>{ const q=(s-0.5)/(R-0.5), q2=q*q, q3=q2*q, c=[2*q3-3*q2+1,q3-2*q2+q,3*q2-2*q3,q3-q2]; return [0,1].map(i=>c[0]*A[i]+c[1]*ma*ha[i]+c[2]*B[i]+c[3]*mb*hb[i]); }; });
-        if(turn[0]||turn[1]) w3dKnots(P,[-1,1].flatMap((e,j)=>{ const U=[]; if(turn[j]) for(let s=0.6;s<o.r[j];s+=0.1){ const u=o.u+e*s; U.push(P.loop?(u+len)%len:u); } return U; }).filter(u=>u>0&&u<len));
-        for(let v=0;v<P.pts.length;v++){ const s=w3dOff(P,v,o.u), du=Math.abs(s), j=s<0?0:1, R=o.r[j]; if(du>ease) continue;
-          if(du<R){ if(turn[j]) P.pts[v]=du<=0.5?on(t0+sg*s):turn[j](du); else { const w=1-smooth(du,Math.max(0.53,R*0.75/1.9),R), q=P.pts[v], g=on((q[0]-cx)*ax[0]+(q[1]-cy)*ax[1]); P.pts[v]=[q[0]+(g[0]-q[0])*w,q[1]+(g[1]-q[1])*w]; } }
-          if(dY) P.Y[v]+=dY*(1-smooth(du,1.0,ease)); } }); }); }
-  for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; for(let i=1;i<P.pts.length;i++) P.cum[i]=P.cum[i-1]+dist(P.pts[i-1][0],P.pts[i-1][1],P.pts[i][0],P.pts[i][1]); } }
+  for(const C of stPlan().list){ const sts=C.sts, mid=f=>sts.reduce((a,q)=>a+f(q),0)/sts.length, cx=mid(q=>st3(q)[0]), cy=mid(q=>st3(q)[1]), nL=new Set(lines.filter(L=>L.stops.length>=2&&sts.some(q=>L.stops.includes(q.id))).map(lineKey)).size; ck++; for(const q of sts) w3d.stCx.set(q.id,{k:'c'+ck,n:nL,x:mid(q=>q.x),y:mid(q=>q.y)});
+    const cl=[]; for(const c of C.cl){ const m=c.m.filter(o=>o.L._p3&&o.L._p3.sU).map(o=>{ const P=o.L._p3, u=o.past?P.eV.find(v=>v.o===o).u:P.sU[o.k]; return {P,u,h:o.hp?o.h:way(P,u),p:polyAt(P.pts,P.cum,u),r:reach(P,o.k,o,u),q:o}; }); if(m.length) cl.push({ax:(C.cl.length>1?c.ax:(m.find(o=>o.q===c.lead)||m[0]).h).slice(),m,N:c.n}); }
+    if(!cl.length) continue;
+    cl.forEach(c=>{ const ax=c.ax, n=[-ax[1],ax[0]], N=c.N, all=c.m.length, al=q=>(q[0]-cx)*ax[0]+(q[1]-cy)*ax[1], ac=q=>(q[0]-cx)*n[0]+(q[1]-cy)*n[1], m0=N>1?0:ac(c.m.find(o=>!o.q.past).p), over=p=>p.reduce((x,q)=>x+(Math.abs(al(q))<0.46&&Math.abs(ac(q)-m0)<(N-1)/2*CX_GAP+0.09?1:0),0);      /* (m0: where the middle of their platforms is; over: how much of a way lies on those) */
+      /* Where the line comes in at an angle to its platforms, its points are set out along them by their distance on the
+         way (their shadow on the platforms' line, as elsewhere, would be shorter than the platforms, and in a hairpin
+         nothing at all), and from the end of the platforms one curve leads over into the line as it was. */
+      c.m.forEach(o=>{ const P=o.P, len=o.len=P.cum[P.cum.length-1], want=o.want=m0+o.q.x; o.t0=al(o.p); o.sg=o.h[0]*ax[0]+o.h[1]*ax[1]<0?-1:1; o.at=u=>polyAt(P.pts,P.cum,P.loop?(u%len+len)%len:u); o.on=t=>[cx+ax[0]*t+n[0]*want,cy+ax[1]*t+n[1]*want]; o.hf=[0.5,0.5]; o.st=[0.1,0.1]; o.turn=[null,null];
+        o.ease=(q,s,R)=>{ const w=1-smooth(s,Math.max(0.53,R*0.75/1.9),R), g=o.on(al(q)); return [q[0]+(g[0]-q[0])*w,q[1]+(g[1]-q[1])*w]; }; });      /* (a straight one: only moved sideways to its place) */
+      /* All the curves at one end of the platforms are chosen together. As a rule a line is back on its way after 300 m;
+         further on only where that would take too tight a bend, or it would cross one it has no need to cross: those on
+         the inside of a bend come first, and those further out go round them. A line that does have to cross another
+         goes straight on beside it for longer first, to hf, as a ramp up or down has to fit in between: as far as that
+         leaves room for a wide bend back into the line as it was. */
+      for(const E of [-1,1]){ const done=[], T=[]; c.m.forEach((o,i)=>{ const e=E*o.sg, j=e<0?0:1, u=o.u+e*0.5, Rm=o.r[j], long=o.q.hold[j]; o.r[j]=Math.min(Rm,1.9); if(!o.P.loop&&(u<0||u>o.len)) return; const d=ac(o.at(o.u+e*o.r[j]))-o.want; T.push({o,e,j,Rm,long,still:!long&&(al(o.at(u))-o.t0)*E>=0.485,k:d>0?all-i:i+1}); });
+        for(const t of T.sort((a,b)=>b.still-a.still||a.k-b.k)){ const {o,e,j,Rm,long}=t, on=o.on, at=s=>o.at(o.u+e*s), rest=R=>{ const p=[], m=o.P.loop?5:Math.min(5,e>0?o.len-o.u:o.u); for(let s=R+0.15;s<=Math.min(m,Math.max(Rm,R+0.15));s+=0.15) p.push(at(s)); return p; }, free=done.filter(d=>!o.q.cross[j].has(d.o.q));
+          let best=null; const tryIt=(hs,R)=>{ const a=at(R-0.06), b=at(R+0.06), hl=dist(a[0],a[1],b[0],b[1])||1, f=bendOver(on(o.t0+E*hs),[ax[0]*E,ax[1]*E],at(R),[(b[0]-a[0])/hl,(b[1]-a[1])/hl],hs,R); let l=0; for(let i=0,q=f(hs);i<8;i++){ const z=f(hs+(R-hs)*(i+1)/8); l+=dist(q[0],q[1],z[0],z[1]); q=z; } const m=Math.max(6,Math.ceil(l/0.1)), p=[on(o.t0+E*(hs-0.12))]; for(let i=0;i<=m;i++) p.push(f(hs+(R-hs)*i/m));
+            return rate(p,rest(R),bendTight(p.concat([at(R+0.15)])),f,hs,R,0,(R-hs)/m); },
+            rate=(p,z,r,f,hs,R,w,st)=>{ const q=p.concat(z); q[0]=on(o.t0+E*0.5); const cut=free.reduce((x,d)=>x+bendCuts(q,d.p),0), on2=over(q.slice(3)), v=Math.min(r,0.9)-1.5*Math.max(0,0.35-r)-6*Math.max(0,0.2-r)-(long?1.2*Math.max(0,0.95-hs)-0.1*hs:0)-1.5*cut-(on2?1.2+0.1*on2:0)-w; if(!best||v>best.v+1e-6) best={v,f,hs,R,p:q,st}; return best.v; };
+          if(t.still){ const R=o.r[j], p=[on(o.t0+E*0.38)]; for(let s=0.5;s<R;s+=0.1) p.push(o.ease(at(s),s,R)); const v=bendTight(p); if(v>=0.3){ t.p=p.concat(rest(R)); done.push(t); continue; } rate(p,rest(R),v,null,0.5,R,0,0.1); }      /* (as good as straight at the platforms: it stays as it is, unless it has a sharp corner just beyond) */
+          if(!long){ if(tryIt(0.5,o.r[j])<0.45){ for(let R=1.3;R<Rm-0.1;R+=0.3) tryIt(0.5,R); tryIt(0.5,Rm); } }      /* (Rm: as far as the platforms of the next station) */
+          else for(let hs=1.5;hs>0.45&&!(best&&best.v>1.04);hs-=0.2) for(let k=0;k<9;k++){ const R=Rm-k*0.3; if(k&&R<hs+0.7) break; tryIt(Math.min(hs,Math.max(0.5,R-0.3)),R); }
+          // (a line that turns back right behind the station: round in a loop)
+          if(best.v<0.42&&best.f!==null||best.v<0.3) for(const hs of long?[1.3,0.9,0.5]:[0.5]) for(const r of [0.6,0.48,0.38,0.3]) for(let R=hs+0.6,l=0;!l;R+=0.3){ if(R>Rm-0.1){ R=Rm; l=1; if(R<hs+0.2) break; } const a=at(R-0.06), b=at(R+0.06), hl=dist(a[0],a[1],b[0],b[1])||1, c=on(o.t0+E*hs), B=at(R), g=bendLoop(c,[ax[0]*E,ax[1]*E],B,[(b[0]-a[0])/hl,(b[1]-a[1])/hl],r), f=s=>g.f((s-hs)/(R-hs)), m=Math.max(6,Math.ceil(g.len/0.12)), p=[on(o.t0+E*(hs-0.12))]; for(let i=0;i<=m;i++) p.push(g.f(i/m)); rate(p,rest(R),r,f,hs,R,0.15*(g.len-dist(c[0],c[1],B[0],B[1])),0.1*(R-hs)/g.len); }
+          o.hf[j]=best.hs; o.r[j]=best.R; o.turn[j]=best.f; o.st[j]=best.st||0.1; t.p=best.p; done.push(t); } }
+      for(const o of c.m){ const {P,len,t0,sg,on,turn,hf}=o;
+        if(turn[0]||turn[1]) w3dKnots(P,[-1,1].flatMap((e,j)=>{ const U=[]; if(turn[j]) for(let s=0.5+o.st[j];s<o.r[j];s+=o.st[j]){ const u=o.u+e*s; U.push(P.loop?(u+len)%len:u); } return U; }).filter(u=>u>0&&u<len),0.002);
+        for(let v=0;v<P.pts.length;v++){ const s=w3dOff(P,v,o.u), du=Math.abs(s), j=s<0?0:1, R=o.r[j];
+          if(du<R) P.pts[v]=!turn[j]?o.ease(P.pts[v],du,R):du<=hf[j]?on(t0+sg*s):turn[j](du); } } }); }
+  for(const L of lines) if(L._p3&&L.stops.length>=2) w3dMoved(L._p3); }
+// how long a path is whose points have been moved, and where its stops are on it now
+function w3dMoved(P){ const c=P.cum.slice(); for(let i=1;i<P.pts.length;i++) P.cum[i]=P.cum[i-1]+dist(P.pts[i-1][0],P.pts[i-1][1],P.pts[i][0],P.pts[i][1]);
+  const now=u=>{ const i=clamp(trainSeg(c,u),1,c.length-1); return lerp(P.cum[i-1],P.cum[i],clamp((u-c[i-1])/((c[i]-c[i-1])||1),0,1)); }; P.eU=P.sU.map(now); for(const v of P.eV) v.u=now(v.u); }
 /* No line passes through another, and none runs at the level of the water.
    Where the paths of two lines cross at the same height (other than two tracks of one corridor weaving), one of them
    is taken a level up over the other, or underground a level deeper, easing back to its own height either side: a
-   flyover, or a deeper tunnel. The line moved is the one whose own stations are further from the crossing, and the
-   change of height is over before it reaches them, so no platform is tilted or split by it.
+   flyover, or a deeper tunnel. The line moved is the one that has far less to go, or else the one whose own stations are
+   further from the crossing, and the change of height is over before it reaches them, so no platform is tilted or split
+   by it.
    Where a line would meet a river or the shore at about street level (on its ramp, in a cutting), it is lifted onto
    a bridge or pushed down into a tunnel there. */
 function w3dCrossings(){ const Ls=lines.filter(L=>L.stops.length>=2&&L._p3), grid=new Map(), out=[];
-  Ls.forEach((L,li)=>{ const p=L._p3.pts; for(let i=1;i<p.length;i++){ const k=Math.floor((p[i][0]+p[i-1][0])/2)*4099+Math.floor((p[i][1]+p[i-1][1])/2); let c=grid.get(k); if(!c) grid.set(k,c=[]); c.push(li,i); } });
-  Ls.forEach((L,li)=>{ const P=L._p3, p=P.pts; for(let i=1;i<p.length;i++){ const ax=p[i-1][0], ay=p[i-1][1], bx=p[i][0], by=p[i][1], gx=Math.floor((ax+bx)/2), gy=Math.floor((ay+by)/2), rx=bx-ax, ry=by-ay, la=Math.hypot(rx,ry); if(la<1e-6) continue;
-      for(let oy=-1;oy<=1;oy++) for(let ox=-1;ox<=1;ox++){ const c=grid.get((gx+ox)*4099+gy+oy); if(!c) continue; for(let q=0;q<c.length;q+=2){ const lj=c[q]; if(lj<=li) continue; const Q=Ls[lj]._p3, j=c[q+1], cx=Q.pts[j-1][0], cy=Q.pts[j-1][1], sx=Q.pts[j][0]-cx, sy=Q.pts[j][1]-cy, lb=Math.hypot(sx,sy), den=rx*sy-ry*sx; if(lb<1e-6||Math.abs(den)<1e-9) continue;
+  // (a line that ends at a stop goes on for as far as the platforms do there)
+  const E=Ls.map(({_p3:P})=>{ if(P.loop) return P; const n=P.pts.length, on=(a,b)=>{ const d=dist(a[0],a[1],b[0],b[1])||1, f=W3D_PLAT/2/d; return [a[0]+(a[0]-b[0])*f,a[1]+(a[1]-b[1])*f]; }, z=on(P.pts[n-1],P.pts[n-2]), l=P.cum[n-1]+W3D_PLAT/2; return P.jn?{pts:[...P.pts,z],cum:[...P.cum,l]}:{pts:[on(P.pts[0],P.pts[1]),...P.pts,z],cum:[-W3D_PLAT/2,...P.cum,l]}; });
+  Ls.forEach((L,li)=>{ const p=E[li].pts; for(let i=1;i<p.length;i++){ const k=Math.floor((p[i][0]+p[i-1][0])/2)*4099+Math.floor((p[i][1]+p[i-1][1])/2); let c=grid.get(k); if(!c) grid.set(k,c=[]); c.push(li,i); } });
+  Ls.forEach((L,li)=>{ const P=L._p3, p=E[li].pts, cp=E[li].cum; for(let i=1;i<p.length;i++){ const ax=p[i-1][0], ay=p[i-1][1], bx=p[i][0], by=p[i][1], gx=Math.floor((ax+bx)/2), gy=Math.floor((ay+by)/2), rx=bx-ax, ry=by-ay, la=Math.hypot(rx,ry); if(la<1e-6) continue;
+      for(let oy=-1;oy<=1;oy++) for(let ox=-1;ox<=1;ox++){ const c=grid.get((gx+ox)*4099+gy+oy); if(!c) continue; for(let q=0;q<c.length;q+=2){ const lj=c[q], j=c[q+1]; if(lj<li||lj===li&&j<i+2) continue; const Q=Ls[lj]._p3, q0=E[lj].pts[j-1], q1=E[lj].pts[j], cx=q0[0], cy=q0[1], sx=q1[0]-cx, sy=q1[1]-cy, lb=Math.hypot(sx,sy), den=rx*sy-ry*sx; if(lb<1e-6||Math.abs(den)<1e-9) continue;
           const t=((cx-ax)*sy-(cy-ay)*sx)/den, u=((cx-ax)*ry-(cy-ay)*rx)/den; if(t<0||t>=1||u<0||u>=1) continue;
-          const ua=lerp(P.cum[i-1],P.cum[i],t), ub=lerp(Q.cum[j-1],Q.cum[j],u); out.push({A:P,B:Q,ua,ub,x:ax+rx*t,y:ay+ry*t,par:Math.abs(rx*sx+ry*sy)/(la*lb)}); } } } });
+          const ua=lerp(cp[i-1],cp[i],t), ub=lerp(E[lj].cum[j-1],E[lj].cum[j],u); if(P===Q&&Math.abs(w3dGap(P,ua,ub))<0.9) continue;      /* (a line may cross itself, too) */ out.push({A:P,B:Q,ua,ub,x:ax+rx*t,y:ay+ry*t,par:Math.abs(rx*sx+ry*sy)/(la*lb)}); } } } });
   return out; }
-function w3dBump(P,u,dY,flat,ease){ for(let v=0;v<P.pts.length;v++){ const du=Math.abs(w3dOff(P,v,u)); if(du<ease) P.Y[v]+=dY*(1-smooth(du,flat,ease)); } }
-function w3dLevelPlan(){ const stopBy=(P,u)=>{ let b=1e9; for(const s of (P.sU||[])) if(Math.abs(s-u)<Math.abs(b-u)) b=s; return b; }, room=(P,u)=>Math.min(9,Math.abs(stopBy(P,u)-u));
-  const sep=()=>{ let any=false; for(let pass=0;pass<5;pass++){ let n=0; jnY();
-    for(const c of w3dCrossings()){ if(c.par>0.94||jnSame(c.A,c.B,c.ua,c.ub)) continue; const ya=w3dHAt(c.A,c.ua), yb=w3dHAt(c.B,c.ub), gapY=Math.abs(ya-yb); if(gapY>=0.058) continue;
-      const ra=room(c.A,c.ua), rb=room(c.B,c.ub), mvA=ra>rb, P=mvA?c.A:c.B, u=mvA?c.ua:c.ub, r=Math.max(ra,rb), yM=mvA?ya:yb, yO=mvA?yb:ya, ease=clamp(r-W3D_PLAT/2-0.12,0.6,3.6); if(r<W3D_PLAT/2+0.7){ // both are at their platforms here (an interchange): one whole station moves a level, platforms and all
-        const both=ya>0.003&&yb>0.003, mA=both?ya>=yb:ya<=yb, P2=mA?c.A:c.B, u2=mA?c.ua:c.ub, y2=mA?ya:yb, yo=mA?yb:ya, fl=W3D_PLAT/2+Math.max(0.3,(mA?ra:rb)+0.1);
-        // (a full level at the platforms too, if they are those of one station: lines that part there may cross only just beyond)
-        const Q2=mA?c.B:c.A, s2=stopBy(P2,u2), so=stopBy(Q2,mA?c.ub:c.ua), a2=polyAt(P2.pts,P2.cum,s2), ao=polyAt(Q2.pts,Q2.cum,so), lift=(y,o)=>both?o+0.072-y:o-0.068-y, d1=lift(y2,yo), d2=dist(a2[0],a2[1],ao[0],ao[1])<0.9?lift(w3dHAt(P2,s2),w3dHAt(Q2,so)):d1; w3dBump(P2,u2,both?Math.max(d1,d2):Math.min(d1,d2),fl,fl+1.9); n++; continue; } n++;
+/* The heights of the tracks. A station's come first: the platforms that lie side by side in it (see stPlan) have one height,
+   whatever moves one of them moves them all, and what crosses them there is a level further from the street. The track
+   is level from one end of a platform to the other, and no change of height for anything in between reaches into one, nor
+   to where a branch still runs beside its line and is as high as that. */
+function w3dLevelPlan(){ const HP=W3D_PLAT/2+0.1, GR=[], gOf=new Map();
+  for(const C of stPlan().list){ const gs=[]; GR.push(gs); for(const c of C.cl){ const m=[c.lead,...c.m.filter(o=>o!==c.lead)].filter(o=>o.L._p3&&o.L._p3.sU&&o.L._p3.sU[o.k]!=null).map(o=>({P:o.L._p3,k:o.k})); if(!m.length) continue; const g={m}; gs.push(g); for(const q of m){ if(!gOf.has(q.P)) gOf.set(q.P,[]); gOf.get(q.P)[q.k]=g; } } }
+  // the stop of a line nearest to a place on its track, and how far off that is
+  const near=(P,u)=>{ const g=gOf.get(P)||[]; let b=-1, bd=9; for(let k=0;k<g.length;k++) if(g[k]){ const d=Math.abs(w3dGap(P,u,P.sU[k])); if(d<bd){ bd=d; b=k; } } return [b,bd]; }, 
+    // whose height a place on a track has: where a branch lies on its line's track or beside it, the line's
+    root=(P,u)=>{ for(let i=0;i<9&&P.j&&u<P.j.ut+0.12;i++){ u=jnOn(P,Math.min(u,P.j.ut)); P=P.j.Q; } return [P,u]; },
+    // how far to either side of it the track may move up or down with it (k: of a stop itself)
+    free=(P,u,k)=>{ const g=gOf.get(P)||[]; let a=P.j?u-P.j.ut:9, b=9; for(let i=0;i<g.length;i++) if(g[i]&&i!==k){ const d=w3dGap(P,u,P.sU[i]); if(d>0) b=Math.min(b,d-HP); else a=Math.min(a,-d-HP); if(Math.abs(d)<HP) return [0,0]; } return [a,b]; },
+    move=(P,u,h,d,e)=>{ const n=P.cum[P.cum.length-1], U=[]; for(const j of [0,1]) for(const f of [0,0.25,0.5,0.75,1]){ const q=u+(j?1:-1)*(h[j]+e[j]*f); U.push(P.loop?(q%n+n)%n:q); } if(!h[0]) U.push(u); w3dKnots(P,U); for(let v=0;v<P.pts.length;v++){ const s=w3dOff(P,v,u), j=s<0?0:1, r=Math.abs(s)-h[j]; if(r<e[j]) P.Y[v]+=d[j]*(r<=0?1:1-smooth(r,0,e[j])); } },
+    // the track at a place that is no stop, moved up or down there by dY: as gently as there is room for
+    bump=(P,u,dY,flat,ease,min)=>{ const [a,b]=free(P,u,-1).map(q=>Math.min(q,ease)); if(Math.min(a,b)<min) return false; const f=[a,b].map(q=>Math.min(flat,q*0.5)); move(P,u,f,[dY,dY],[a-f[0],b-f[1]]); return true; },
+    // one platform, level at the height y
+    level=(P,k,y)=>{ const u=P.sU[k], at=d=>w3dHAt(P,P.loop?((u+d)%P.cum[P.cum.length-1]+P.cum[P.cum.length-1])%P.cum[P.cum.length-1]:u+d); if([-HP,-0.4,-0.2,0,0.2,0.4,HP].every(d=>Math.abs(at(d)-y)<0.0006)) return false;
+      const d=[-HP,HP].map(q=>y-at(q)), F=free(P,u,k), e=d.map((q,j)=>Math.max(0.06,Math.min(F[j]-HP,Math.max(0.15,Math.abs(q)*28)))); move(P,u,[HP,HP],d,e); for(let v=0;v<P.pts.length;v++) if(Math.abs(w3dOff(P,v,u))<=HP+1e-6) P.Y[v]=y; return true; },
+    put=(g,y)=>{ let any=false; for(const q of g.m) if(level(q.P,q.k,y)) any=true; return any; }, high=g=>w3dHAt(g.m[0].P,g.m[0].P.sU[g.m[0].k]);
+  const stand=()=>{ let any=false; jnY(); for(const gs of GR){ const done=[]; for(const g of gs){ let y=high(g); if(y>-0.055&&y<0.03) y=y<-0.012?-0.068:TRK;      /* (a station half way up is put on the full viaduct, clear over any street beneath, or underground) */
+      if(done.length&&done[0]>0.003&&y>0.003) y=UGY;      /* above ground, what crosses the main ones goes underground through the station: one station, its platforms on two levels */
+      for(let n=0;n<8;n++){ const h=done.find(q=>Math.abs(q-y)<0.06); if(h==null) break; y=y>0.003&&h>0.003?Math.max(y,h)+0.072:Math.min(y,h)-0.068; } done.push(y); if(put(g,y)) any=true; } } return any; };
+  /* Who makes way for whom, place by place: it is the same one wherever two lines cross near there, and never in a ring, or
+     each would push the next one ever deeper. A branch counts as its line as long as its height follows that one's. */
+  const deep=y=>y<-0.36||y>0.31, yields=[], who=(P,u)=>{ for(let i=0;i<9&&P.j&&u<P.j.ut+2.4;i++){ u=jnOn(P,Math.min(u,P.j.ut)); P=P.j.Q; } return P; },
+    below=(a,b,c)=>{ const seen=new Set([a]), q=[a]; while(q.length){ const p=q.pop(); for(const y of yields) if(y.a===p&&!seen.has(y.b)&&dist(y.x,y.y,c.x,c.y)<5){ if(y.b===b) return true; seen.add(y.b); q.push(y.b); } } return false; };
+  const XS=w3dCrossings().filter(c=>!jnSame(c.A,c.B,c.ua,c.ub)), sep=()=>{ let any=false; for(let pass=0;pass<5;pass++){ let n=0; jnY();
+    for(const c of XS){ const [A,ua]=root(c.A,c.ua), [B,ub]=root(c.B,c.ub), ya=w3dHAt(A,ua), yb=w3dHAt(B,ub), self=A===B?Math.abs(w3dGap(A,ua,ub)):9; if(self<0.9) continue;
+      const [ka,ra]=near(A,ua), [kb,rb]=near(B,ub), roof=(y,o,r,q)=>r<W3D_PLAT/2+0.27&&q>W3D_PLAT/2+0.7&&y>0.003&&o>y&&o<y+0.158; if(Math.abs(ya-yb)>=0.058&&!roof(ya,yb,ra,rb)&&!roof(yb,ya,rb,ra)) continue;
+      const both=ya>0.003&&yb>0.003, ga=ka<0?null:gOf.get(A)[ka], gb=kb<0?null:gOf.get(B)[kb], flat=clamp(0.09/Math.sqrt(Math.max(1e-6,1-c.par*c.par)),0.25,1.5);      /* (flat: for how long the two are on top of one another: the smaller the angle, the longer) */
+      if(ga&&gb&&Math.max(ra,rb)<W3D_PLAT/2+0.7&&ga!==gb&&Math.abs(high(ga)-high(gb))<0.058){      // both are at their platforms here (an interchange): one whole station moves a level, platforms and all
+        const mA=both?ya>=yb:ya<=yb, [g,o]=mA?[ga,gb]:[gb,ga]; put(g,both?high(o)+0.072:high(o)-0.068); jnY(); n++; continue; }
       // up over it if both are in the air and the other is not higher already; otherwise down under it
-      const up=yO>0.003&&yM>0.003, dY=up?(yO+0.072)-yM:(yO-0.068)-yM; w3dBump(P,u,dY,Math.min(0.5,ease*0.3),ease); }
-    if(!n) break; any=true; } jnY(); return any; }; sep();
+      const to=(yO,rO)=>both?yO+(rO<W3D_PLAT/2+0.27?0.165:0.072):yO-0.068, by=q=>Math.abs(to(q[3],q[5])-q[2]), Q=[[A,ua,ya,yb,ra,rb],[B,ub,yb,ya,rb,ra]].sort((p,q)=>by(p)<by(q)*0.5?-1:by(q)<by(p)*0.5?1:q[4]-p[4]); let na=who(A,ua), nb=who(B,ub); if(na===nb){ na=A; nb=B; } const w=na===nb?null:below(na,nb,c)?A:below(nb,na,c)?B:0; if(w&&w!==Q[0][0]) Q.reverse();
+      // (over another's platforms it has to clear their roof as well; and where there is hardly any room, a steep ramp is better than none)
+      for(const [i,min] of w?[[0,0.3],[0,0.12],[1,0.3],[1,0.12]]:[[0,0.3],[1,0.3],[0,0.12],[1,0.12]]){ const [P,u,yM,yO,r,rO]=Q[i], ease=Math.min(Math.max(clamp(r-W3D_PLAT/2-0.12,0.6,3.6),flat*2),self*0.7), y=to(yO,rO); if(!deep(y)&&bump(P,u,y-yM,Math.max(flat,Math.min(0.5,ease*0.3)),ease,min)){ if(w===0) yields.push(P===A?{a:na,b:nb,x:c.x,y:c.y}:{a:nb,b:na,x:c.x,y:c.y}); jnY(P); n++; break; } } }
+    if(!n) break; any=true; } jnY(); return any; }; stand(); sep();
   // nothing at water level
   for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; const n=P.pts.length, wet=P.pts.map(q=>waterSD(q[0],q[1])<0.12); let a=-1;
     for(let v=0;v<=n;v++){ const bad=v<n&&wet[v]&&P.Y[v]>-0.116&&P.Y[v]<0.05; if(bad&&a<0) a=v; if(!bad&&a>=0){ const b=v-1; let ym=0; for(let k=a;k<=b;k++) ym+=P.Y[k]; ym/=(b-a+1);
         // over it or under it, whichever the line is nearer to; the points either side ease to that height, but never back into the band
         const down=ym<-0.01, T=down?-0.12:0.054, u=(P.cum[a]+P.cum[b])/2, hw=(P.cum[b]-P.cum[a])/2+0.2;
         for(let k=0;k<n;k++){ const du=Math.abs(w3dOff(P,k,u)); if(du>=hw+1.6||((k<a||k>b)&&wet[k])) continue; const ny=lerp(P.Y[k],T,1-smooth(du,hw,hw+1.6)); P.Y[k]=down?Math.min(P.Y[k],ny):Math.max(P.Y[k],ny); } a=-1; } } }
-  // A station stands on level track: a line still climbing or sinking where it stops is levelled through the platforms (at
-  // the height it had in the middle of them, or just clear of street level if that was neither above nor below it), and
-  // takes up its slope again beyond their ends.
-  const level=()=>{ let any=false; for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2||!P.sU) continue; const flat=W3D_PLAT/2+0.12, fix=[], len=P.cum[P.cum.length-1];
-    for(const u of P.sU){ const at=d=>w3dHAt(P,P.loop?((u+d)%len+len)%len:u+d); let ys=at(0); const band=ys>-0.055&&ys<0.03; if(!band&&[-0.5,-0.4,0.4,0.5].every(d=>Math.abs(at(d)-ys)<0.0006)) continue; any=true; if(band) ys=ys<-0.012?-0.068:TRK;      /* a station half way up is put on the full viaduct, clear over any street beneath, or underground */ const go=[-0.5,0.5].map(d=>clamp(Math.abs(at(d)-ys)*25,0.15,1.3)); fix.push([u,ys,go]); }      /* (go: over how long a way the slope is taken up again: no longer than it takes, there may be a crossing just beyond) */
-    // each point answers to the station nearest it only, so two stations close together cannot pull each other's platforms out of level
-    if(fix.length) for(let v=0;v<P.pts.length;v++){ let bd=1e9, by=0, be=0, near=1e9; for(const u of P.sU) near=Math.min(near,Math.abs(P.cum[v]-u)); for(const [u,ys,go] of fix){ const du=Math.abs(P.cum[v]-u); if(du<bd){ bd=du; by=ys; be=go[P.cum[v]<u?0:1]; } } if(bd<flat+be&&bd<=near+1e-6) P.Y[v]=lerp(P.Y[v],by,1-smooth(bd,flat,flat+be)); } } return any; }; level();
-  // at an interchange, lines that cross there (rather than run side by side) are on different levels, a full level apart:
-  // each in turn is moved a level further from the street (down if it is underground, up if it is in the air) until it
-  // meets none of the others already placed. Crossing pairs, handled one at a time above, can otherwise end on one level.
-  // Lines that do run side by side there share one hall or one viaduct: the later ones come to the height of the first.
-  const stack=()=>{ const by=new Map(); for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2||!P.sU) continue; L.stops.forEach((id,k)=>{ const u=P.sU[k]; if(u==null||!k&&P.jn) return; const h=polyHead(P.pts,P.cum,u,0.3); (by.get(id)||by.set(id,[]).get(id)).push({P,u,h}); }); }
-    for(const [id,arr] of by){ if(arr.length<2) continue; const done=[];
-      for(const o of arr){ const join=()=>{ const y=w3dHAt(o.P,o.u), d=done.find(d=>Math.abs(d.h[0]*o.h[0]+d.h[1]*o.h[1])>=0.9&&Math.abs(w3dHAt(d.P,d.u)-y)<0.055); if(d) w3dBump(o.P,o.u,w3dHAt(d.P,d.u)-y,W3D_PLAT/2+0.3,W3D_PLAT/2+2.2); return !!d; };
-        if(!join()) for(let g=0;g<4;g++){ const y=w3dHAt(o.P,o.u), hit=done.find(d=>Math.abs(d.h[0]*o.h[0]+d.h[1]*o.h[1])<0.9&&Math.abs(w3dHAt(d.P,d.u)-y)<0.06); if(!hit) break;
-          const yh=w3dHAt(hit.P,hit.u), up=y>0.003&&yh>0.003, ny=up?Math.max(y,yh)+0.072:Math.min(y,yh)-0.068; w3dBump(o.P,o.u,ny-y,W3D_PLAT/2+0.3,W3D_PLAT/2+2.2); if(join()) break; }
-        done.push(o); } } };
-  jnY(); stack(); sep(); for(let i=0;i<4;i++){ stack(); level(); if(!sep()) break; } jnY();      /* and again, for crossings those rules brought back together, and platforms they left on a slope */
+  for(let i=0;i<5;i++){ stand(); if(!sep()) break; }      /* and again, for crossings and platforms those rules brought back together */
   // Last: no part of a ramp (track too low for a street beneath it, and not yet covered) lies over a street or the railway.
   // Such a point is taken right up (to the low end of the viaduct) or right down (into the covered way), whichever it is
   // nearer, and the track between it and that end is made to keep climbing or falling, so the ramp is steeper there.
   // Tested all along the track, not only at its points: a ramp between two points can pass over a street half way along.
-  // Both ends of such a stretch are moved, and the rest of the way to the viaduct (or the covered way) with them.
+  // Both ends of such a stretch are moved, and the rest of the way to the viaduct (or the covered way) with them; beyond
+  // it the ramp goes on at a slope (lean).
   const onIt=(x,z)=>w3dOnRoad(x,z,0.035)||railDist(x,z)<0.14;
-  const ramps=()=>{ for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; const n=P.pts.length, Y=P.Y, UP=0.05, DN=-0.055, upBand=y=>y>=-0.002&&y<UP, dnBand=y=>y<-0.002&&y>DN;
+  const ramps=()=>{ for(const L of lines){ const P=L._p3; if(!P||L.stops.length<2) continue; const n=P.pts.length, Y=P.Y, UP=0.05, DN=-0.055, lean=(v,d,s)=>{ for(let q=v+d;q>=0&&q<n;q+=d){ const y=Y[v]-s*0.35*Math.abs(P.cum[q]-P.cum[v]); if((Y[q]-y)*s>=0) break; Y[q]=y; } }, upBand=y=>y>=-0.002&&y<UP, dnBand=y=>y<-0.002&&y>DN;
     for(let pass=0;pass<4;pass++){ let moved=false;
       for(let v=1;v<n;v++){ if(P.hill&&(P.hill[v]||P.hill[v-1])) continue; const a=P.pts[v-1], b=P.pts[v], m=Math.max(1,Math.ceil(dist(a[0],a[1],b[0],b[1])/0.04)); let hy=null;
         for(let k=0;k<=m&&hy==null;k++){ const f=k/m, y=lerp(Y[v-1],Y[v],f); if(!(y<0.047&&y>-0.052)) continue; if(onIt(lerp(a[0],b[0],f),lerp(a[1],b[1],f))) hy=y; }
         if(hy==null) continue; moved=true;
-        if(hy>=-0.002){ let k=v-1; while(k>=0&&upBand(Y[k])) k--; if(k>=0&&Y[k]>=UP){ for(let q=k+1;q<=v;q++) Y[q]=Math.max(Y[q],UP); } else { let q=v; while(q<n&&upBand(Y[q])) q++; for(let r=v-1;r<q;r++) Y[r]=Math.max(Y[r],UP); } }      /* up to the viaduct, on whichever side it is */
-        else { let k=v-1; while(k>=0&&dnBand(Y[k])) k--; if(k>=0&&Y[k]<=DN){ for(let q=k+1;q<=v;q++) Y[q]=Math.min(Y[q],DN); } else { let q=v; while(q<n&&dnBand(Y[q])) q++; for(let r=v-1;r<q;r++) Y[r]=Math.min(Y[r],DN); } } }      /* or down into the covered way */
+        if(hy>=-0.002){ let k=v-1; while(k>=0&&upBand(Y[k])) k--; if(k>=0&&Y[k]>=UP){ for(let q=k+1;q<=v;q++) Y[q]=Math.max(Y[q],UP); lean(v,1,1); } else { let q=v; while(q<n&&upBand(Y[q])) q++; for(let r=v-1;r<q;r++) Y[r]=Math.max(Y[r],UP); lean(v-1,-1,1); } }      /* up to the viaduct, on whichever side it is */
+        else { let k=v-1; while(k>=0&&dnBand(Y[k])) k--; if(k>=0&&Y[k]<=DN){ for(let q=k+1;q<=v;q++) Y[q]=Math.min(Y[q],DN); lean(v,1,-1); } else { let q=v; while(q<n&&dnBand(Y[q])) q++; for(let r=v-1;r<q;r++) Y[r]=Math.min(Y[r],DN); lean(v-1,-1,-1); } } }      /* or down into the covered way */
       if(!moved) break; } } };
   // (a ramp pushed along by a street under it can run into a platform: that is level again before anything else counts)
-  for(let i=0;i<3;i++){ ramps(); if(!level()) break; } }
+  for(let i=0;i<4;i++){ ramps(); const a=stand(), b=sep(); if(!a&&!b) break; } }
 /* The places a city is known by, as models rather than icons: the main line railway with its tracks and a train on it,
    the central station (platforms under canopies, a hall with a clock tower, a footbridge), the coach station (a
    canopy over the bays, coaches waiting) and every airport (runways with their markings, taxiways, a terminal with
@@ -1231,8 +1242,8 @@ function w3dRailTick(dt){ const P=w3d.railP, Tn=w3d.railT; if(!P||!Tn) return; c
 // where each stop of a line lies along its 3D path (searched near where it is expected, so stops stay in order)
 const W3D_PLAT=0.8;                       // platform length in cells (120 m: a six-car train)
 function w3dStopsOn(L){ const P=L._p3, len=P.cum[P.cum.length-1], sc=stopCum(L), tot=sc[sc.length-1]||1, out=[];
-  L.stops.forEach((id,k)=>{ const s0=stById(id), [sx3,sy3]=st3(s0), s={x:sx3,y:sy3}, e=sc[k]/tot*len; let bd=1e9, bu=e; for(let i=1;i<P.pts.length;i++){ if(P.cum[i]<e-2||P.cum[i-1]>e+2) continue; const a=P.pts[i-1], b=P.pts[i], dx=b[0]-a[0], dy=b[1]-a[1], l2=dx*dx+dy*dy||1e-9, q=clamp(((s.x-a[0])*dx+(s.y-a[1])*dy)/l2,0,1), d=(a[0]+dx*q-s.x)**2+(a[1]+dy*q-s.y)**2; if(d<bd){ bd=d; bu=P.cum[i-1]+q*(P.cum[i]-P.cum[i-1]); } }
-    { const sh=w3d.stShift&&w3d.stShift.get(L.id+'|'+id); if(sh) bu=clamp(bu+sh,0,len); } out.push(k&&bu<out[k-1]?out[k-1]:bu); });
+  L.stops.forEach((id,k)=>{ const s0=stById(id), [sx3,sy3]=st3(s0), s={x:sx3,y:sy3}, e=P.eU?P.eU[k]:sc[k]/tot*len, w=P.eU?0.4:2; let bd=1e9, bu=e; for(let i=1;i<P.pts.length;i++){ if(P.cum[i]<e-w||P.cum[i-1]>e+w) continue; const a=P.pts[i-1], b=P.pts[i], dx=b[0]-a[0], dy=b[1]-a[1], l2=dx*dx+dy*dy||1e-9, q=clamp(((s.x-a[0])*dx+(s.y-a[1])*dy)/l2,0,1), d=(a[0]+dx*q-s.x)**2+(a[1]+dy*q-s.y)**2; if(d<bd){ bd=d; bu=P.cum[i-1]+q*(P.cum[i]-P.cum[i-1]); } }
+    out.push(k&&bu<out[k-1]?out[k-1]:bu); });
   if(L.loop) out.push(len); if(P.j) out[0]=0; P.sU=out; P.sched=P.schedR=null; return out; }
 // the parts of a polyline outside some intervals of its length
 function w3dSubPolys(pts,cum,cuts){ const out=[], len=cum[cum.length-1], keep=[]; let u=0; for(const [a,b] of cuts.slice().sort((p,q)=>p[0]-q[0])){ if(a>u) keep.push([u,a]); u=Math.max(u,b); } if(u<len) keep.push([u,len]);

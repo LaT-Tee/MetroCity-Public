@@ -151,7 +151,7 @@ function draw(){
     ctx.globalAlpha=1; ctx.strokeStyle=col; ctx.lineWidth=lw; ctx.stroke();
     if(from.isNew){ ctx.beginPath(); ctx.arc(from.x,from.y,lw*0.62,0,Math.PI*2); ctx.fillStyle=C['card-solid']; ctx.fill(); ctx.strokeStyle=col; ctx.lineWidth=lw*0.3; ctx.stroke(); }
   }
-  drawTrains(lw); if(watch.on){ drawBusy=true; drawWatch(lw); } else { if(assistOn&&assist.top.length) drawBusy=true; drawAssist(lw); }      /* the assistant's dashes crawl */
+  drawTrains(lw); if(watch.on){ drawBusy=true; drawWatch(lw); } else { if(assistOn&&assist.top.length&&!mapIdle()) drawBusy=true; drawAssist(lw); }      /* the assistant's dashes crawl */
   // stations
   if(stCache.v!==netVersion){ const c=new Map(), fl=new Map(); const fam=lines.some(L=>L.br)?new Set():null; lines.forEach(L=>L.stops.forEach(id=>{ if(fam){ const k=lineKey(L)+'@'+id; if(fam.has(k)) return; fam.add(k); } c.set(id,(c.get(id)||0)+1); if(!fl.has(id)) fl.set(id,L); })); stCache={v:netVersion,cnt:c,fl}; }
   const cnt=stCache.cnt, okey=camK+'|'+netVersion+'|'+months+'|'+drawDirty+'|'+LANG+'|'+(watch.on?1:0)+'|'+tool+'|'+bldVer+'|'+(G.projects||[]).length+'|'+(G.fac2||[]).length;
@@ -169,13 +169,13 @@ function draw(){
   } });
   if(hover&&stations.includes(hover)){ const s=hover, c=cnt.get(s.id)||0, rr=(c>1?lw*(0.95+0.2*Math.min(3,c-2)):lw*0.62)*(1+0.16*(s.lv||0)); ctx.beginPath(); ctx.arc(s.x,s.y,rr+3*px,0,Math.PI*2); ctx.strokeStyle=C.accent; ctx.lineWidth=2*px; ctx.stroke(); }      /* the station under the pointer */
   if(heatMode==='demand') drawFlows();
-  if(typeof petition!=='undefined'&&petition&&petition.key){ const nr=petServe(petition), q=petPlace(petition), qr=q.r+q.h, hw=vw/2/cam.s, hh=vh/2/cam.s, x0=Math.min(q.x-qr,nr.st&&nr.d<70?nr.st.x:q.x)-1, x1=Math.max(q.x+qr,nr.st&&nr.d<70?nr.st.x:q.x)+1, y0=Math.min(q.y-qr,nr.st&&nr.d<70?nr.st.y:q.y)-1, y1=Math.max(q.y+qr,nr.st&&nr.d<70?nr.st.y:q.y)+1;
+  if(typeof petition!=='undefined'&&petition&&petition.key&&!mapIdle()){ const nr=petServe(petition), q=petPlace(petition), qr=q.r+q.h, hw=vw/2/cam.s, hh=vh/2/cam.s, x0=Math.min(q.x-qr,nr.st&&nr.d<70?nr.st.x:q.x)-1, x1=Math.max(q.x+qr,nr.st&&nr.d<70?nr.st.x:q.x)+1, y0=Math.min(q.y-qr,nr.st&&nr.d<70?nr.st.y:q.y)-1, y1=Math.max(q.y+qr,nr.st&&nr.d<70?nr.st.y:q.y)+1;
     if(x1>cam.x-hw&&x0<cam.x+hw&&y1>cam.y-hh&&y0<cam.y+hh) drawBusy=true; }      /* a commission's ring pulses and its dashes crawl: when they are in view */
   drawPetition();
   const SL=lineById(activeLineId);
   if(SL&&SL.xs&&SL.svc&&SL.xs.length){ for(const id of SL.stops){ const k=svcOf(SL,id); if(!k) continue; const st=stById(id), d=lw*0.42, y0=st.y+lw*1.35;
       for(let q=0;q<k;q++){ const x=st.x+(q-(k-1)/2)*d*2.1; ctx.beginPath(); ctx.arc(x,y0,d,0,Math.PI*2); ctx.fillStyle=SVC_COL[q+1]; ctx.fill(); ctx.strokeStyle=C.halo; ctx.lineWidth=lw*0.12; ctx.stroke(); } } }
-  if(SL&&SL.stops.length>=2&&!SL.loop&&tool!=='erase'){ const rest=paused&&performance.now()-lastInteract>4000; if(!rest) drawBusy=true; const pulse=rest?0.5:0.5+0.5*Math.sin(performance.now()/260);      /* (paused and left alone: the ring holds still, and the map need not be drawn again thirty times a second for it) */
+  if(SL&&SL.stops.length>=2&&!SL.loop&&tool!=='erase'){ const rest=mapIdle(); if(!rest) drawBusy=true; const pulse=rest?0.5:0.5+0.5*Math.sin(performance.now()/260);
     for(const id of lineEnds(SL)){ const e=stById(id); ctx.beginPath(); ctx.arc(e.x,e.y,lw*(1.2+pulse*0.7),0,Math.PI*2); ctx.strokeStyle=lineColor(SL); ctx.globalAlpha=0.35+0.4*(1-pulse); ctx.lineWidth=2*px; ctx.stroke(); ctx.globalAlpha=1; } }
   if(SL&&SL.stops.length>=2&&tool!=='erase'&&hoverWorld&&!(stroke&&stroke.drawing)){
     const sn=snapTarget(), col=lineColor(SL);

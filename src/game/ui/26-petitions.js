@@ -13,7 +13,7 @@ function petCard(){ const el=$('#petCard'); if(!el) return; const p=petition&&pe
 function petShow(){ const p=petition; if(!p) return; const nr=petServe(p), far=nr.st&&nr.d<60; cam.x=far?(p.x+nr.st.x)/2:p.x; cam.y=far?(p.y+nr.st.y)/2:p.y; cam.s=Math.min(vw,vh)/((far?nr.d:10)+16)*0.8; clampCam(); }
 // on the map: a ring round the place (round the whole of a terminal) showing how near a station must be, and a dashed line from the nearest station there is
 function drawPetition(){ if(netVersion!==petNetSeen){ petNetSeen=netVersion; petEvent(petitionCheck(false)); petCard(); }
-  const p=petition; if(!p||!p.key) return; const px=1/cam.s, tt=performance.now()/1000, col='#e0457b', nr=petServe(p), q=petPlace(p);
+  const p=petition; if(!p||!p.key) return; const px=1/cam.s, tt=pulseT()/1000, col='#e0457b', nr=petServe(p), q=petPlace(p);
   ctx.save(); ctx.lineCap='round';
   if(nr.st&&nr.d<70){ ctx.beginPath(); ctx.moveTo(nr.st.x,nr.st.y); ctx.lineTo(p.x,p.y); ctx.strokeStyle=C.halo; ctx.globalAlpha=0.8; ctx.lineWidth=5*px; ctx.stroke(); ctx.strokeStyle=col; ctx.globalAlpha=0.9; ctx.lineWidth=2.5*px; ctx.setLineDash([6*px,7*px]); ctx.lineDashOffset=-tt*14*px; ctx.stroke(); ctx.setLineDash([]); }
   { const c=Math.cos(q.a)*q.h, s=Math.sin(q.a)*q.h, H=Math.PI/2; ctx.beginPath(); ctx.arc(q.x+c,q.y+s,q.r,q.a-H,q.a+H); ctx.arc(q.x-c,q.y-s,q.r,q.a+H,q.a+3*H); ctx.closePath(); } ctx.fillStyle=col; ctx.globalAlpha=0.10+0.05*Math.sin(tt*3); ctx.fill(); ctx.globalAlpha=0.9; ctx.strokeStyle=col; ctx.lineWidth=2.5*px; ctx.setLineDash([5*px,5*px]); ctx.lineDashOffset=tt*10*px; ctx.stroke(); ctx.setLineDash([]);

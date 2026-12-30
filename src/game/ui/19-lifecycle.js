@@ -56,6 +56,7 @@ function newCity(seed,saved,geo){ if(G) leaveCity(); bldCache=new Map(); bldVer+
     stations.forEach(s=>{ if(!s.name||typeof s.name==='string'||s.name.r) s.name=nameStation(s.x,s.y); });
     if(saved.pp) try{ pathsRead([...lines,...parked],saved.pp); }catch(e){}
     [...lines,...parked].forEach(L=>{ if(L.nm!=null){ const v=cleanName(L.nm); if(v) L.nm=v; else delete L.nm; } });      /* a name given in the game: read back as it would be typed */
+    { const has=new Set(); for(const L of [...lines,...parked]){ if(has.has(L.id)) L.id=lineId(L.num); has.add(L.id); } }      /* (two lines by one id: one chance in a million, before lineId saw to it) */
     [...lines,...parked].forEach((L,i)=>{ if(L.ci==null) L.ci=(L.num-1)%LINE_COLORS.length; ensurePaths(L); }); brCheck();      /* (a version from before branches may have changed the lines they belong to) */
     if(G.dRestored){ todRestoreJ(); jobBack(growth.lag); if(!folkBack()) relocate(0.7); growth.lastBaseD=Float32Array.from(G.D); } else if(activeLineCount()){ sim=runSim(); for(let k=0;k<40;k++){ growthTick(); relocate(0.03); } growth.active=true; } }
   if(!G.rn) rnBuild(); else { if(saved) for(const f of [G.fac.airport,...(G.fac2||[]).filter(o=>o.t==='air')]) airportClear(f,G.dRestored);      /* every airfield is cleared again on load, whatever the save: no street, house or resident on it */

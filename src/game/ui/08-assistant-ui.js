@@ -37,7 +37,7 @@ function assistName(r){ const P=n=>n.id!=null?stById(n.id):n, a=P(r.nodes[0]), b
   if(r.type==='rapid') return t('assistRapid',{l:ln});
   if(r.kind==='rapid') return t('kindRapid')+colon()+na+' → '+nb;
   return t('assistNew')+colon()+na+' → '+nb; }
-function renderAssist(){
+function renderAssist(){ drawDirty++;
   const el=$('#assistCard'); if(!assistOn){ showHide(el,false); return; }
   let h=`<div class="hd">${t('assistTitle')}<small>${assist.top.length&&!touchMode?t('assistKeys'):''}</small></div>`;      /* keyboard hints only where there is a keyboard */
   if(assist.job&&!assist.top.length) h+=`<div class="none">${t('assistThinking')}</div>`;
@@ -88,11 +88,11 @@ function drawAssist(lw){
 function drawGhost(r,i,lw,px,a){
   const pts=r.nodes.map(n=>n.id!=null?stById(n.id):n).filter(Boolean); if(!pts.length) return;
   if(r.type==='rapid'){ const L=lineById(r.line); if(L&&L._path){ ctx.save(); ctx.globalAlpha=a*0.8; ctx.strokeStyle=ASSIST_COL[i]; ctx.lineWidth=lw*1.9; ctx.setLineDash([lw*0.6,lw*0.9]); ctx.stroke(L._path); ctx.restore(); } return; }
-  if(r.type==='ins'||r.type==='exp'||r.type==='xfer'){ const pulse=0.5+0.5*Math.sin(performance.now()/260); ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle=ASSIST_COL[i]; ctx.lineWidth=lw*0.35;
+  if(r.type==='ins'||r.type==='exp'||r.type==='xfer'){ const pulse=0.5+0.5*Math.sin(pulseT()/260); ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle=ASSIST_COL[i]; ctx.lineWidth=lw*0.35;
     for(const p of pts){ ctx.beginPath(); ctx.arc(p.x,p.y,lw*(1.1+pulse*0.5),0,Math.PI*2); ctx.stroke(); if(r.type!=='exp'){ ctx.beginPath(); ctx.arc(p.x,p.y,lw*(r.type==='xfer'?0.95:0.62),0,Math.PI*2); ctx.fillStyle=C['card-solid']; ctx.fill(); ctx.stroke(); } }
     ctx.restore(); return; }
   if(pts.length<2) return;
-  ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle=ASSIST_COL[i]; ctx.lineWidth=lw*(a>0.5?1:0.8); ctx.setLineDash([lw*1.6,lw*1.1]); ctx.lineDashOffset=-performance.now()/60*px*4;
+  ctx.save(); ctx.globalAlpha=a; ctx.strokeStyle=ASSIST_COL[i]; ctx.lineWidth=lw*(a>0.5?1:0.8); ctx.setLineDash([lw*1.6,lw*1.1]); ctx.lineDashOffset=-pulseT()/60*px*4;
   if(r.type==='ring') pts.push(pts[0]);
   ctx.beginPath(); ctx.moveTo(pts[0].x,pts[0].y); for(let k=1;k<pts.length;k++){ const p0=pts[k-1], p1=pts[k]; ctx.quadraticCurveTo(p0.x,p0.y,(p0.x+p1.x)/2,(p0.y+p1.y)/2); } ctx.lineTo(pts[pts.length-1].x,pts[pts.length-1].y); ctx.stroke(); ctx.setLineDash([]);
   for(const p of pts){ ctx.beginPath(); ctx.arc(p.x,p.y,lw*0.62,0,Math.PI*2); ctx.fillStyle=C['card-solid']; ctx.fill(); ctx.lineWidth=lw*0.3; ctx.stroke(); }

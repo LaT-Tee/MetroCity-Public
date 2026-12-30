@@ -39,9 +39,9 @@ function strokePlace(wx,wy){
   if(!L&&!s.br&&activeLineCount()>=MAX_LINES){ toast(t('toastMax',{n:MAX_LINES})); return false; }
   pushUndo(); if(!L){ L=brBegin(s.from); s.L=L; }
   activeLineId=L.id; forceNew=false;
-  if(L.stops.length===0){ const st0=s.from.isNew?newStation(s.from.x,s.from.y):s.from; L.stops.push(st0.id); if(s.from.isNew) s.newStart=st0; s.from=st0; }
+  if(L.stops.length===0){ const st0=s.from.isNew?newStation(s.from.x,s.from.y):s.from; L.stops.push(st0.id); if(s.from.isNew){ s.newStart=st0; path[0]=[st0.x,st0.y]; } s.from=st0; }      /* (a station put down at the water's edge stands a little further ashore: the line goes to where it stands) */
   else if(s.needReverse){ reverseLine(L); s.needReverse=false; }
-  const st1=target.isNew?newStation(target.x,target.y):hit;
+  const st1=target.isNew?newStation(target.x,target.y):hit; if(target.isNew) path[path.length-1]=[st1.x,st1.y];
   L.stops.push(st1.id); L.paths.push(path);
   if(s.newStart){ joinCrossing(s.newStart,L); s.newStart=null; }
   const jn=target.isNew?joinCrossing(st1,L):[], xs=crossInterchange(L,L.paths.length-1); (jn.length||xs.length||!target.isNew)?SFX.xfer():SFX.station();

@@ -30,7 +30,7 @@ function quickEstimate(base,chain,opt){
       const w2=(p.x-a.wx)**2+(p.y-a.wy)**2; if(w2<R2) gb=Math.sqrt(w2)*WALK_F/WALK_V;
       const hk=hub[k]; if(hk>=0){ for(const [o,wo] of a.oc){ if(o>=NS) continue; const v=wo+sp[o].d[hk]; if(v<fb) fb=v; } const sk=sp[hk].d; for(const [d,wd] of a.dc){ if(d>=NS) continue; const v=sk[d]+wd; if(v<gb) gb=v; } }
       const h2k=hub2[k]; if(h2k>=0){ const ad=add2[k]; for(const [o,wo] of a.oc){ if(o>=NS) continue; const v=wo+sp[o].d[h2k]+ad; if(v<fb) fb=v; } const sk=sp[h2k].d; for(const [d,wd] of a.dc){ if(d>=NS) continue; const v=sk[d]+wd+ad; if(v<gb) gb=v; } }
-      const hr=hubR[k]; if(hr>=0){ for(const [o,wo] of a.oc){ const v=wo+spR[o].d[hr]+RAIL_XFER+rc; if(v<fb) fb=v; } const sk=spR[hr].d; for(const [d,wd] of a.dc){ const v=RAIL_XFER+RAIL_WAIT+rc+sk[d]+wd; if(v<gb) gb=v; } }
+      const hr=hubR[k]; if(hr>=0){ for(const [o,wo] of a.oc){ const q=spR[o]; if(!q) continue;      /* (a stroke begun while an edit is still being measured: people may know of a station that is gone) */ const v=wo+q.d[hr]+RAIL_XFER+rc; if(v<fb) fb=v; } const sk=spR[hr].d; for(const [d,wd] of a.dc){ const v=RAIL_XFER+RAIL_WAIT+rc+sk[d]+wd; if(v<gb) gb=v; } }
       f[k]=fb; g[k]=gb;
     }
     let via=Infinity, m=Infinity;
